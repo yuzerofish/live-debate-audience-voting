@@ -2,6 +2,7 @@ import { AudiencePage } from './pages/AudiencePage';
 import { HostPage } from './pages/HostPage';
 import { ScreenPage } from './pages/ScreenPage';
 import { AboutPage } from './pages/AboutPage';
+import { HomePage } from './pages/HomePage';
 
 function NotFound(): JSX.Element {
   return (
@@ -21,7 +22,8 @@ function NotFound(): JSX.Element {
 
 export default function App(): JSX.Element {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
-  if (path === '/' || path === '/screen') return <ScreenPage />;
+  if (path === '/') return <HomePage />;
+  if (path === '/screen') return <ScreenPage />;
   if (path === '/audience') return <AudiencePage />;
   if (path === '/host') return <HostPage />;
   if (path === '/about') return <AboutPage />;
