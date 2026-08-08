@@ -1,3 +1,5 @@
+import { motion, useReducedMotion } from 'motion/react';
+import microphoneBattle from '../assets/pk-microphones.png';
 import type { Counts } from '../types';
 
 interface PersuasionLineProps {
@@ -21,9 +23,15 @@ export function PersuasionLine({
   compact = false,
   className = '',
 }: PersuasionLineProps): JSX.Element {
+  const reduceMotion = useReducedMotion();
   const total = counts.affirmative + counts.negative;
   const affirmativeShare = total ? counts.affirmative / total : 0.5;
-  const split = `${(affirmativeShare * 100).toFixed(2)}%`;
+  const splitNumber = Number((affirmativeShare * 100).toFixed(2));
+  const split = `${splitNumber}%`;
+  const markerPosition = `${Math.min(96, Math.max(4, splitNumber))}%`;
+  const battleTransition = reduceMotion
+    ? { duration: 0 }
+    : { type: 'spring' as const, stiffness: 115, damping: 22, mass: 0.8 };
   const leftValue = hideNumbers ? sideMood(affirmativeShare) : `${Math.round(affirmativeShare * 100)}%`;
   const rightValue = hideNumbers
     ? sideMood(1 - affirmativeShare)
@@ -51,13 +59,28 @@ export function PersuasionLine({
           {!hideNumbers && <small>{counts.negative} 人</small>}
         </div>
       </div>
-      <div className="tug-track" aria-hidden="true">
-        <div className="tug-fill tug-fill--affirmative" />
-        <div className="tug-fill tug-fill--negative" />
-        <span className="tug-center" />
-        <span className="tug-marker">
-          <i />
-        </span>
+      <div className="tug-track pk-track" aria-hidden="true">
+        <motion.div
+          className="tug-fill tug-fill--affirmative"
+          initial={false}
+          animate={{ width: split }}
+          transition={battleTransition}
+        />
+        <motion.div
+          className="tug-fill tug-fill--negative"
+          initial={false}
+          animate={{ width: `${100 - splitNumber}%` }}
+          transition={battleTransition}
+        />
+        <span className="pk-track__shine" />
+        <motion.span
+          className="tug-marker pk-microphone-marker"
+          initial={false}
+          animate={{ left: markerPosition }}
+          transition={battleTransition}
+        >
+          <img src={microphoneBattle} alt="" />
+        </motion.span>
       </div>
       <div className="tug-axis" aria-hidden="true">
         <span>支持命题</span>
