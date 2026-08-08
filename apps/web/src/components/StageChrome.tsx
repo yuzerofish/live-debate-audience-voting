@@ -13,9 +13,7 @@ interface StageChromeProps {
 export function LogoMark(): JSX.Element {
   return (
     <span className="logo-mark" aria-hidden="true">
-      <span />
-      <i />
-      <span />
+      <img src="/brand/guandian-arena-mark.png" alt="" />
     </span>
   );
 }
@@ -49,6 +47,7 @@ export function StageChrome({
           </span>
         </a>
         <div className="topbar-meta">
+          <a className="about-link" href="/about">关于</a>
           <span className="venue-label">{venue}</span>
           <span className={`stage-pill stage-pill--${stage}`}>{stageLabels[stage]}</span>
           <ConnectionPill mode={connection} />

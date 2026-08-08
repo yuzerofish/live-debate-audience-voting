@@ -2,7 +2,7 @@ import fastifyCors from '@fastify/cors';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import { DomainError } from './domain/errors.js';
-import type { EventPhase, PublicParticipant, Stance } from './domain/types.js';
+import type { EventPhase, PublicParticipant, SpeakerRecord, Stance } from './domain/types.js';
 import { toLiveSnapshot } from './presentation/live-snapshot.js';
 import { InMemoryEventRepository } from './repositories/in-memory-event-repository.js';
 import { createSeedEvent, DebateService, type DebateServiceOptions } from './services/debate-service.js';
@@ -53,13 +53,14 @@ function committedStance(value: unknown): Stance {
 
 function clientStageToPhase(stage: unknown): EventPhase {
   const mapping: Record<string, EventPhase> = {
+    opening: 'opening',
     initial: 'initial_voting',
     initial_voting: 'initial_voting',
     debate: 'debating',
     debating: 'debating',
   };
   const phase = typeof stage === 'string' ? mapping[stage] : undefined;
-  if (!phase) throw new DomainError('INVALID_STAGE', '通用阶段接口仅支持开放初始站队或锁定进入辩论', 400);
+  if (!phase) throw new DomainError('INVALID_STAGE', '通用阶段接口仅支持开场、开放初始站队或锁定进入辩论', 400);
   return phase;
 }
 
@@ -192,6 +193,12 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
   );
 
   app.post<{ Params: { eventId: string } }>(
+    '/api/events/:eventId/opening/start',
+    { preHandler: requireHost },
+    async (request) => response(await service.startOpening(request.params.eventId)),
+  );
+
+  app.post<{ Params: { eventId: string } }>(
     '/api/events/:eventId/initial/open',
     { preHandler: requireHost },
     async (request) => response(await service.openInitialVoting(request.params.eventId)),
@@ -213,6 +220,24 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
         speakerSide: committedStance(stringValue(body, 'side', 'speakerSide')),
       });
       return response(snapshot);
+    },
+  );
+
+  app.put<{ Params: { eventId: string } }>(
+    '/api/events/:eventId/speakers',
+    { preHandler: requireHost },
+    async (request) => {
+      const body = recordBody(request.body);
+      if (!Array.isArray(body.speakers)) throw new DomainError('INVALID_REQUEST', '缺少参赛者名单', 400);
+      const speakers = body.speakers.map((raw) => {
+        const item = recordBody(raw);
+        return {
+          id: requiredString(item, 'id'),
+          name: requiredString(item, 'name'),
+          side: committedStance(item.side),
+        } satisfies SpeakerRecord;
+      });
+      return response(await service.configureSpeakers(request.params.eventId, speakers));
     },
   );
 
@@ -272,6 +297,34 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
     '/api/events/:eventId/ending/finalize',
     { preHandler: requireHost },
     async (request) => response(await service.finalizeEnding(request.params.eventId)),
+  );
+
+  app.patch<{ Params: { eventId: string } }>(
+    '/api/events/:eventId/config',
+    { preHandler: requireHost },
+    async (request) => {
+      const body = recordBody(request.body);
+      return response(
+        await service.configureEvent(request.params.eventId, {
+          topic: requiredString(body, 'topic'),
+        }),
+      );
+    },
+  );
+
+  const closeEventHandler = async (request: FastifyRequest<{ Params: { eventId: string } }>) =>
+    response(await service.closeEvent(request.params.eventId));
+
+  app.post<{ Params: { eventId: string } }>(
+    '/api/events/:eventId/close',
+    { preHandler: requireHost },
+    closeEventHandler,
+  );
+
+  app.post<{ Params: { eventId: string } }>(
+    '/api/events/:eventId/ending/close',
+    { preHandler: requireHost },
+    closeEventHandler,
   );
 
   async function prepareSocket(socket: Socket): Promise<SocketContext> {

@@ -1,6 +1,7 @@
 import { AudiencePage } from './pages/AudiencePage';
 import { HostPage } from './pages/HostPage';
 import { ScreenPage } from './pages/ScreenPage';
+import { AboutPage } from './pages/AboutPage';
 
 function NotFound(): JSX.Element {
   return (
@@ -12,6 +13,7 @@ function NotFound(): JSX.Element {
         <a href="/screen">现场大屏</a>
         <a href="/audience">观众入口</a>
         <a href="/host">主持控制台</a>
+        <a href="/about">关于系统</a>
       </nav>
     </main>
   );
@@ -22,5 +24,6 @@ export default function App(): JSX.Element {
   if (path === '/' || path === '/screen') return <ScreenPage />;
   if (path === '/audience') return <AudiencePage />;
   if (path === '/host') return <HostPage />;
+  if (path === '/about') return <AboutPage />;
   return <NotFound />;
 }

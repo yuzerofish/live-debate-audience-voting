@@ -78,6 +78,12 @@ export interface BarrageRecord {
   deletedAt: string | null;
 }
 
+export interface SpeakerRecord {
+  id: string;
+  name: string;
+  side: Stance;
+}
+
 export interface EndingState {
   startedAt: string;
   deadlineAt: string;
@@ -112,6 +118,7 @@ export interface EventRecord {
   initialSnapshot: InitialSnapshot | null;
   rounds: RoundRecord[];
   activeRoundId: string | null;
+  speakers: SpeakerRecord[];
   barrages: BarrageRecord[];
   ending: EndingState | null;
   finalResult: FinalResult | null;
@@ -153,6 +160,7 @@ export interface EventSnapshot {
   initialSnapshot: Omit<InitialSnapshot, 'baselineByParticipantId'> & { eligibleAudience: number } | null;
   activeRound: PublicRound | null;
   rounds: PublicRound[];
+  speakers: SpeakerRecord[];
   barrages: BarrageRecord[];
   ending: EndingState | null;
   finalResult: FinalResult | null;

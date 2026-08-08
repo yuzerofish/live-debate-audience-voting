@@ -38,10 +38,12 @@ const barrages = [
 export function getMockSnapshot(stage: Stage = 'debate'): LiveSnapshot {
   const countsByStage = {
     lobby: { affirmative: 0, negative: 0, undecided: 74, online: 74, initialUnaligned: 0 },
+    opening: { affirmative: 0, negative: 0, undecided: 186, online: 186, initialUnaligned: 0 },
     initial: { affirmative: 118, negative: 92, undecided: 37, online: 247, initialUnaligned: 0 },
     debate: { affirmative: 142, negative: 106, undecided: 19, online: 261, initialUnaligned: 19 },
     ending: { affirmative: 151, negative: 103, undecided: 18, online: 268, initialUnaligned: 18 },
     result: { affirmative: 158, negative: 102, undecided: 18, online: 255, initialUnaligned: 18 },
+    closed: { affirmative: 158, negative: 102, undecided: 18, online: 41, initialUnaligned: 18 },
   } satisfies Record<Stage, LiveSnapshot['counts']>;
 
   return {
@@ -57,7 +59,7 @@ export function getMockSnapshot(stage: Stage = 'debate'): LiveSnapshot {
     },
     counts: countsByStage[stage],
     conversion:
-      stage === 'lobby' || stage === 'initial'
+      stage === 'lobby' || stage === 'opening' || stage === 'initial'
         ? { affirmative: 0, negative: 0 }
         : { affirmative: 14, negative: -14 },
     round:
@@ -72,14 +74,20 @@ export function getMockSnapshot(stage: Stage = 'debate'): LiveSnapshot {
             change: { affirmative: 7, negative: -7 },
           }
         : null,
-    barrages: stage === 'lobby' ? barrages.slice(0, 2) : barrages,
+    speakers: [
+      { id: 'speaker-linxiaotang', name: '林晓棠', side: 'affirmative' },
+      { id: 'speaker-chenmo', name: '陈默', side: 'affirmative' },
+      { id: 'speaker-zhouzihang', name: '周子航', side: 'negative' },
+      { id: 'speaker-yetang', name: '叶棠', side: 'negative' },
+    ],
+    barrages: stage === 'lobby' || stage === 'opening' ? barrages.slice(0, 2) : barrages,
     audience: {
       nickname: '冷静海獭',
-      stance: stage === 'lobby' ? 'undecided' : 'affirmative',
+      stance: stage === 'lobby' || stage === 'opening' ? 'undecided' : 'affirmative',
       muted: false,
     },
     result:
-      stage === 'result'
+      stage === 'result' || stage === 'closed'
         ? {
             winner: 'affirmative',
             decidedBy: 'conversion',

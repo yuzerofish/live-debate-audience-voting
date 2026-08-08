@@ -15,6 +15,7 @@ import type {
   PublicRound,
   RoundMetrics,
   ServiceClock,
+  SpeakerRecord,
   Stance,
   VoteResult,
 } from '../domain/types.js';
@@ -25,12 +26,15 @@ export type MutationEventName =
   | 'presence:changed'
   | 'vote:changed'
   | 'stage:changed'
+  | 'event:configured'
   | 'round:changed'
+  | 'speakers:changed'
   | 'barrage:created'
   | 'barrage:deleted'
   | 'participant:muted'
   | 'event:ending'
-  | 'event:result';
+  | 'event:result'
+  | 'event:closed';
 
 export interface MutationNotice {
   eventId: string;
@@ -74,6 +78,12 @@ export function createSeedEvent(clock: ServiceClock = systemClock): EventRecord 
     initialSnapshot: null,
     rounds: [],
     activeRoundId: null,
+    speakers: [
+      { id: 'speaker-linxiaotang', name: '林晓棠', side: 'affirmative' },
+      { id: 'speaker-chenmo', name: '陈默', side: 'affirmative' },
+      { id: 'speaker-zhouzihang', name: '周子航', side: 'negative' },
+      { id: 'speaker-yetang', name: '叶棠', side: 'negative' },
+    ],
     barrages: [],
     ending: null,
     finalResult: null,
@@ -228,8 +238,20 @@ export class DebateService {
 
   async openInitialVoting(eventId: string): Promise<EventSnapshot> {
     return this.mutateStage(eventId, 'initial_voting', (event) => {
-      assertDomain(event.phase === 'lobby', 'INVALID_PHASE_TRANSITION', '只能从候场阶段开放初始站队', 409);
+      assertDomain(
+        event.phase === 'opening',
+        'INVALID_PHASE_TRANSITION',
+        '只能在开场后开放初始站队',
+        409,
+      );
       event.phase = 'initial_voting';
+    });
+  }
+
+  async startOpening(eventId: string): Promise<EventSnapshot> {
+    return this.mutateStage(eventId, 'opening', (event) => {
+      assertDomain(event.phase === 'lobby', 'INVALID_PHASE_TRANSITION', '只能从候场阶段进入开场', 409);
+      event.phase = 'opening';
     });
   }
 
@@ -251,9 +273,38 @@ export class DebateService {
   }
 
   async setStage(eventId: string, phase: EventPhase): Promise<EventSnapshot> {
+    if (phase === 'opening') return this.startOpening(eventId);
     if (phase === 'initial_voting') return this.openInitialVoting(eventId);
     if (phase === 'debating') return this.lockInitialVoting(eventId);
     throw new DomainError('INVALID_PHASE_TRANSITION', '该阶段不能通过通用阶段接口设置', 409);
+  }
+
+  async configureEvent(eventId: string, input: { topic: string }): Promise<EventSnapshot> {
+    const topic = input.topic.trim();
+    const topicLength = Array.from(topic).length;
+    assertDomain(topicLength >= 4 && topicLength <= 80, 'INVALID_TOPIC', '辩题需为 4–80 个字符');
+    const outcome = await this.repository.withEvent(eventId, (event) => {
+      assertDomain(
+        event.phase !== 'result_reveal' && event.phase !== 'ended',
+        'EVENT_CONFIG_LOCKED',
+        '结果揭晓后不能修改辩题',
+        409,
+      );
+      assertDomain(!event.activeRoundId, 'ACTIVE_ROUND_EXISTS', '请先结束当前发言轮次', 409);
+      const previousTopic = event.topic;
+      if (previousTopic !== topic) {
+        event.topic = topic;
+        this.touch(event);
+      }
+      return { topic, previousTopic, snapshot: this.toSnapshot(event) };
+    });
+    this.notify(
+      eventId,
+      'event:configured',
+      { topic: outcome.topic, previousTopic: outcome.previousTopic },
+      outcome.snapshot,
+    );
+    return outcome.snapshot;
   }
 
   async startRound(
@@ -281,6 +332,30 @@ export class DebateService {
       return { round: this.toPublicRound(round), snapshot: this.toSnapshot(event) };
     });
     this.notify(eventId, 'round:changed', outcome.round, outcome.snapshot);
+    return outcome.snapshot;
+  }
+
+  async configureSpeakers(eventId: string, input: SpeakerRecord[]): Promise<EventSnapshot> {
+    assertDomain(input.length >= 2 && input.length <= 20, 'INVALID_SPEAKERS', '参赛者需为 2–20 人');
+    const speakers = input.map((speaker) => ({
+      id: speaker.id.trim(),
+      name: speaker.name.trim(),
+      side: speaker.side,
+    }));
+    assertDomain(speakers.every((speaker) => speaker.id.length >= 1 && speaker.id.length <= 80), 'INVALID_SPEAKERS', '参赛者标识无效');
+    assertDomain(speakers.every((speaker) => speaker.name.length >= 1 && speaker.name.length <= 40), 'INVALID_SPEAKERS', '参赛者姓名需为 1–40 个字符');
+    assertDomain(speakers.every((speaker) => speaker.side === 'affirmative' || speaker.side === 'negative'), 'INVALID_SPEAKERS', '参赛者阵营无效');
+    assertDomain(new Set(speakers.map((speaker) => speaker.id)).size === speakers.length, 'INVALID_SPEAKERS', '参赛者标识不能重复');
+    assertDomain(new Set(speakers.map((speaker) => speaker.name)).size === speakers.length, 'INVALID_SPEAKERS', '参赛者姓名不能重复');
+    assertDomain(speakers.some((speaker) => speaker.side === 'affirmative') && speakers.some((speaker) => speaker.side === 'negative'), 'INVALID_SPEAKERS', '正反双方至少各需一名参赛者');
+    const outcome = await this.repository.withEvent(eventId, (event) => {
+      assertDomain(event.phase !== 'ended', 'SPEAKERS_LOCKED', '结果锁定后不能修改参赛者', 409);
+      assertDomain(!event.activeRoundId, 'ACTIVE_ROUND_EXISTS', '请先结束当前发言，再修改参赛者', 409);
+      event.speakers = speakers;
+      this.touch(event);
+      return { speakers: event.speakers.map((speaker) => ({ ...speaker })), snapshot: this.toSnapshot(event) };
+    });
+    this.notify(eventId, 'speakers:changed', outcome.speakers, outcome.snapshot);
     return outcome.snapshot;
   }
 
@@ -436,7 +511,7 @@ export class DebateService {
         conversion,
         ...winnerDecision,
       };
-      event.phase = 'ended';
+      event.phase = 'result_reveal';
       event.finalResult = finalResult;
       event.ending = null;
       this.touch(event);
@@ -447,6 +522,18 @@ export class DebateService {
     this.endingTimers.delete(eventId);
     this.notify(eventId, 'event:result', outcome.result, outcome.snapshot);
     return outcome.snapshot;
+  }
+
+  async closeEvent(eventId: string): Promise<EventSnapshot> {
+    const snapshot = await this.repository.withEvent(eventId, (event) => {
+      assertDomain(event.phase === 'result_reveal', 'CLOSE_EVENT_NOT_ALLOWED', '只能在结果揭晓后结束活动', 409);
+      assertDomain(event.finalResult, 'FINAL_RESULT_MISSING', '最终结果尚未生成', 409);
+      event.phase = 'ended';
+      this.touch(event);
+      return this.toSnapshot(event);
+    });
+    this.notify(eventId, 'event:closed', { phase: 'ended' }, snapshot);
+    return snapshot;
   }
 
   private async mutateStage(
@@ -639,6 +726,7 @@ export class DebateService {
         : null,
       activeRound: rounds.find((round) => round.id === event.activeRoundId) ?? null,
       rounds,
+      speakers: event.speakers.map((speaker) => ({ ...speaker })),
       barrages: event.barrages
         .filter((barrage) => !barrage.deletedAt)
         .slice(-100)

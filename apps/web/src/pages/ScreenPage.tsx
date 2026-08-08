@@ -55,6 +55,27 @@ function LobbyView({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
   );
 }
 
+function OpeningView({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
+  return (
+    <main className="screen-main screen-main--opening">
+      <section className="opening-stage">
+        <StageKicker stage="opening" label="今晚，观点正式上台" />
+        <span className="opening-series">{snapshot.event.seriesName}</span>
+        <Proposition snapshot={snapshot} />
+        <div className="opening-cue" aria-label="正反双方即将开始交锋">
+          <span>正方</span>
+          <i aria-hidden="true"><b /></i>
+          <strong>开场</strong>
+          <i aria-hidden="true"><b /></i>
+          <span>反方</span>
+        </div>
+        <p>笑声可以轻松，立场值得认真。</p>
+      </section>
+      <JoinCard joinCode={snapshot.event.joinCode} />
+    </main>
+  );
+}
+
 function InitialView({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
   return (
     <main className="screen-main screen-main--initial">
@@ -115,7 +136,7 @@ function EndingView({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
   return (
     <main className="screen-main screen-main--ending">
       <section className="ending-stage">
-        <StageKicker stage="ending" label="最后一次站队" />
+        <StageKicker stage="ending" label="最后站队" />
         <Proposition snapshot={snapshot} />
         <Countdown endsAt={snapshot.event.lockEndsAt} />
         <p>倒计时结束后，当前立场将成为最终答案。</p>
@@ -139,6 +160,25 @@ function ResultView({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
   );
 }
 
+function ClosedView({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
+  const winner = snapshot.result?.winner;
+  const winnerLabel = winner === 'affirmative' ? '正方' : winner === 'negative' ? '反方' : '双方';
+  return (
+    <main className="screen-main screen-main--closed">
+      <section className="closed-stage">
+        <StageKicker stage="closed" label="本场已落幕" />
+        <span>{snapshot.event.seriesName}</span>
+        <h1>谢谢你，让观点发生移动。</h1>
+        <p>{snapshot.event.title}</p>
+        <div className="closed-verdict">
+          <small>说服力结果</small>
+          <strong>{winnerLabel}</strong>
+        </div>
+      </section>
+    </main>
+  );
+}
+
 export function ScreenPage(): JSX.Element {
   const { snapshot, connection, notice } = useLiveEvent('screen');
   const stage = snapshot.event.stage;
@@ -152,10 +192,12 @@ export function ScreenPage(): JSX.Element {
       className="screen-app"
     >
       {stage === 'lobby' && <LobbyView snapshot={snapshot} />}
+      {stage === 'opening' && <OpeningView snapshot={snapshot} />}
       {stage === 'initial' && <InitialView snapshot={snapshot} />}
       {stage === 'debate' && <DebateView snapshot={snapshot} />}
       {stage === 'ending' && <EndingView snapshot={snapshot} />}
       {stage === 'result' && <ResultView snapshot={snapshot} />}
+      {stage === 'closed' && <ClosedView snapshot={snapshot} />}
       <Notice>{notice}</Notice>
     </StageChrome>
   );

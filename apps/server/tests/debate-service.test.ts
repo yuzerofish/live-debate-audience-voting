@@ -35,12 +35,17 @@ describe('DebateService', () => {
     return service.join('demo', token);
   }
 
+  async function openInitialVoting() {
+    await service.startOpening('demo');
+    await service.openInitialVoting('demo');
+  }
+
   it('锁定不可变的初始快照，并从净转化中排除迟到与初始未站队观众', async () => {
     const affirmative = await join('device-affirmative');
     const negative = await join('device-negative');
     await join('device-uncommitted');
 
-    await service.openInitialVoting('demo');
+    await openInitialVoting();
     await service.setStance('demo', affirmative.token, 'affirmative', 'a-initial');
     await service.setStance('demo', negative.token, 'negative', 'n-initial');
     const locked = await service.lockInitialVoting('demo');
@@ -72,7 +77,7 @@ describe('DebateService', () => {
 
   it('按目标立场串行化并发请求，幂等重试不增票也不漂移', async () => {
     const joined = await join('device-idempotent');
-    await service.openInitialVoting('demo');
+    await openInitialVoting();
 
     const results = await Promise.all(
       Array.from({ length: 150 }, (_, index) =>
@@ -95,7 +100,7 @@ describe('DebateService', () => {
   it('手动开始与结束轮次，保存本轮人数与净转化变化', async () => {
     const a = await join('device-round-a');
     const n = await join('device-round-n');
-    await service.openInitialVoting('demo');
+    await openInitialVoting();
     await service.setStance('demo', a.token, 'affirmative', 'a');
     await service.setStance('demo', n.token, 'negative', 'n');
     await service.lockInitialVoting('demo');
@@ -109,6 +114,25 @@ describe('DebateService', () => {
       conversion: { affirmativeNet: 1, negativeNet: -1 },
       delta: { affirmative: 1, negative: -1, affirmativeNet: 1, negativeNet: -1 },
     });
+  });
+
+  it('保存双方参赛者，并在发言进行中锁定名单', async () => {
+    const configured = await service.configureSpeakers('demo', [
+      { id: 'speaker-a', name: '正方甲', side: 'affirmative' },
+      { id: 'speaker-n', name: '反方乙', side: 'negative' },
+    ]);
+    expect(configured.speakers).toEqual([
+      { id: 'speaker-a', name: '正方甲', side: 'affirmative' },
+      { id: 'speaker-n', name: '反方乙', side: 'negative' },
+    ]);
+
+    await openInitialVoting();
+    await service.lockInitialVoting('demo');
+    await service.startRound('demo', { speakerName: '正方甲', speakerSide: 'affirmative' });
+    await expect(service.configureSpeakers('demo', [
+      { id: 'speaker-a', name: '正方甲', side: 'affirmative' },
+      { id: 'speaker-n2', name: '反方丙', side: 'negative' },
+    ])).rejects.toMatchObject({ code: 'ACTIVE_ROUND_EXISTS' });
   });
 
   it('弹幕经过敏感词、限频、删除与禁言治理', async () => {
@@ -138,7 +162,7 @@ describe('DebateService', () => {
   it('结束倒计期内可撤销且可继续改票，到期后以净转化锁定正式结果', async () => {
     const a = await join('device-ending-a');
     const n = await join('device-ending-n');
-    await service.openInitialVoting('demo');
+    await openInitialVoting();
     await service.setStance('demo', a.token, 'affirmative', 'initial-a');
     await service.setStance('demo', n.token, 'negative', 'initial-n');
     await service.lockInitialVoting('demo');
@@ -151,9 +175,9 @@ describe('DebateService', () => {
     await service.startEnding('demo');
     await expect(service.finalizeEnding('demo')).rejects.toMatchObject({ code: 'ENDING_WINDOW_ACTIVE' });
     clock.advance(10_001);
-    const finished = await service.finalizeEnding('demo');
-    expect(finished.event.phase).toBe('ended');
-    expect(finished.finalResult).toMatchObject({
+    const revealed = await service.finalizeEnding('demo');
+    expect(revealed.event.phase).toBe('result_reveal');
+    expect(revealed.finalResult).toMatchObject({
       winner: 'negative',
       decidedBy: 'net_conversion',
       conversion: { negativeNet: 1, affirmativeNet: -1 },
@@ -161,5 +185,38 @@ describe('DebateService', () => {
     await expect(service.setStance('demo', n.token, 'affirmative', 'too-late')).rejects.toMatchObject({
       code: 'VOTING_CLOSED',
     });
+    const closed = await service.closeEvent('demo');
+    expect(closed.event.phase).toBe('ended');
+  });
+
+  it('支持完整开场阶段，配置辩题时不重置票数并广播配置事件', async () => {
+    const notices: string[] = [];
+    service.onMutation((notice) => notices.push(notice.name));
+    const joined = await join('device-config');
+
+    expect((await service.startOpening('demo')).event.phase).toBe('opening');
+    expect((await service.openInitialVoting('demo')).event.phase).toBe('initial_voting');
+    await service.setStance('demo', joined.token, 'affirmative', 'config-vote');
+    const configured = await service.configureEvent('demo', { topic: 'AI 应该成为每个人的创作搭档吗？' });
+    expect(configured.event.topic).toBe('AI 应该成为每个人的创作搭档吗？');
+    expect(configured.counts.affirmative).toBe(1);
+    expect(notices).toContain('event:configured');
+
+    await expect(service.configureEvent('demo', { topic: '太短' })).rejects.toMatchObject({
+      code: 'INVALID_TOPIC',
+    });
+    await service.lockInitialVoting('demo');
+    await service.startRound('demo', { speakerName: '林晓棠', speakerSide: 'negative' });
+    await expect(
+      service.configureEvent('demo', { topic: '发言进行时不应修改辩题' }),
+    ).rejects.toMatchObject({ code: 'ACTIVE_ROUND_EXISTS' });
+    await service.endRound('demo');
+
+    await service.startEnding('demo');
+    clock.advance(10_001);
+    await service.finalizeEnding('demo');
+    await expect(
+      service.configureEvent('demo', { topic: '结果揭晓后不应修改辩题' }),
+    ).rejects.toMatchObject({ code: 'EVENT_CONFIG_LOCKED' });
   });
 });

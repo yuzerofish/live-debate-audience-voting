@@ -83,9 +83,11 @@ export interface SpeechRound {
 
 export type ActivityPhase =
   | "lobby"
+  | "opening"
   | "initial_voting"
   | "debating"
   | "ending_countdown"
+  | "result_reveal"
   | "ended";
 
 export interface EndCountdown {
@@ -114,6 +116,7 @@ export type DomainErrorCode =
   | "active_round_exists"
   | "no_active_round"
   | "initial_snapshot_missing"
+  | "final_result_missing"
   | "countdown_not_elapsed"
   | "countdown_elapsed"
   | "invalid_timestamp";
@@ -143,6 +146,7 @@ export interface InitialVoteLock {
 }
 
 export type ActivityCommand =
+  | { readonly type: "start_opening"; readonly at: Timestamp }
   | { readonly type: "open_initial_voting"; readonly at: Timestamp }
   | { readonly type: "lock_initial_votes"; readonly at: Timestamp }
   | {
@@ -154,7 +158,10 @@ export type ActivityCommand =
   | { readonly type: "end_speech_round"; readonly at: Timestamp }
   | { readonly type: "request_end"; readonly at: Timestamp }
   | { readonly type: "cancel_end"; readonly at: Timestamp }
-  | { readonly type: "finalize_end"; readonly at: Timestamp };
+  | { readonly type: "reveal_result"; readonly at: Timestamp }
+  /** Compatibility command. It now locks and reveals the result, but does not end the activity. */
+  | { readonly type: "finalize_end"; readonly at: Timestamp }
+  | { readonly type: "complete_activity"; readonly at: Timestamp };
 
 export interface ActivityTransition {
   readonly activity: DebateActivity;

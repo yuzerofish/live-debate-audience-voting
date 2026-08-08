@@ -83,14 +83,30 @@ export function openInitialVoting(
 ): DomainResult<DebateActivity> {
   const invalidTime = validateTransitionTime<DebateActivity>(activity, at);
   if (invalidTime) return invalidTime;
-  if (activity.phase !== "lobby") {
+  if (activity.phase !== "opening") {
     return failure(
       "invalid_phase",
-      `Initial voting can only open from lobby, not ${activity.phase}`,
+      `Initial voting can only open after opening, not ${activity.phase}`,
     );
   }
 
   return success(moveActivity(activity, at, { phase: "initial_voting" }));
+}
+
+export function startOpening(
+  activity: DebateActivity,
+  at: Timestamp,
+): DomainResult<DebateActivity> {
+  const invalidTime = validateTransitionTime<DebateActivity>(activity, at);
+  if (invalidTime) return invalidTime;
+  if (activity.phase !== "lobby") {
+    return failure(
+      "invalid_phase",
+      `Opening can only start from lobby, not ${activity.phase}`,
+    );
+  }
+
+  return success(moveActivity(activity, at, { phase: "opening" }));
 }
 
 export function captureInitialVoteSnapshot(
@@ -298,7 +314,7 @@ export function cancelActivityEnd(
   );
 }
 
-export function finalizeActivityEnd(
+export function revealActivityResult(
   activity: DebateActivity,
   participants: readonly Participant[],
   at: Timestamp,
@@ -329,7 +345,7 @@ export function finalizeActivityEnd(
 
   return success(
     moveActivity(activity, at, {
-      phase: "ended",
+      phase: "result_reveal",
       endingCountdown: null,
       finalResult: calculateFinalResult(
         activity.initialSnapshot,
@@ -340,12 +356,52 @@ export function finalizeActivityEnd(
   );
 }
 
+/**
+ * Compatibility entry point retained for existing callers.
+ * Finalizing the countdown now enters result_reveal; call completeActivity later.
+ */
+export function finalizeActivityEnd(
+  activity: DebateActivity,
+  participants: readonly Participant[],
+  at: Timestamp,
+): DomainResult<DebateActivity> {
+  return revealActivityResult(activity, participants, at);
+}
+
+export function completeActivity(
+  activity: DebateActivity,
+  at: Timestamp,
+): DomainResult<DebateActivity> {
+  const invalidTime = validateTransitionTime<DebateActivity>(activity, at);
+  if (invalidTime) return invalidTime;
+  if (activity.phase !== "result_reveal") {
+    return failure(
+      "invalid_phase",
+      `Activity can only end after result reveal, not ${activity.phase}`,
+    );
+  }
+  if (activity.finalResult === null) {
+    return failure(
+      "final_result_missing",
+      "An activity cannot end before its result has been locked",
+    );
+  }
+
+  // Preserve the exact locked result object; this transition is presentation-only.
+  return success(moveActivity(activity, at, { phase: "ended" }));
+}
+
 export function transitionActivity(
   activity: DebateActivity,
   command: ActivityCommand,
   participants: readonly Participant[],
 ): DomainResult<ActivityTransition> {
   switch (command.type) {
+    case "start_opening":
+      return mapActivityResult(
+        startOpening(activity, command.at),
+        participants,
+      );
     case "open_initial_voting":
       return mapActivityResult(
         openInitialVoting(activity, command.at),
@@ -385,9 +441,19 @@ export function transitionActivity(
         cancelActivityEnd(activity, command.at),
         participants,
       );
+    case "reveal_result":
+      return mapActivityResult(
+        revealActivityResult(activity, participants, command.at),
+        participants,
+      );
     case "finalize_end":
       return mapActivityResult(
         finalizeActivityEnd(activity, participants, command.at),
+        participants,
+      );
+    case "complete_activity":
+      return mapActivityResult(
+        completeActivity(activity, command.at),
         participants,
       );
   }

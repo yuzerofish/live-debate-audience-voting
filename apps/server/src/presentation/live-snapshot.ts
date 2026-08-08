@@ -1,17 +1,29 @@
 import type { EventSnapshot, PublicParticipant, PublicRound } from '../domain/types.js';
 
-type ClientStage = 'lobby' | 'initial' | 'debate' | 'ending' | 'result';
+type ClientStage =
+  | 'lobby'
+  | 'opening'
+  | 'initial'
+  | 'debate'
+  | 'ending'
+  | 'result'
+  | 'result_reveal'
+  | 'ended';
 
 function clientStage(phase: EventSnapshot['event']['phase']): ClientStage {
   switch (phase) {
+    case 'opening':
+      return 'opening';
     case 'initial_voting':
       return 'initial';
     case 'debating':
       return 'debate';
     case 'ending_countdown':
       return 'ending';
+    case 'result_reveal':
+      return 'result_reveal';
     case 'ended':
-      return 'result';
+      return 'ended';
     default:
       return 'lobby';
   }
@@ -41,10 +53,12 @@ export function toLiveSnapshot(snapshot: EventSnapshot, participant?: PublicPart
     event: {
       id: snapshot.event.id,
       title: snapshot.event.topic,
+      topic: snapshot.event.topic,
       seriesName: snapshot.event.title,
       venue: '现场主舞台',
       joinCode: snapshot.event.id.toUpperCase(),
       stage: clientStage(snapshot.event.phase),
+      phase: snapshot.event.phase,
       lockEndsAt: snapshot.ending?.deadlineAt ?? null,
     },
     counts: {
@@ -59,6 +73,7 @@ export function toLiveSnapshot(snapshot: EventSnapshot, participant?: PublicPart
       negative: snapshot.conversion.negativeNet,
     },
     round: clientRound(latestRound, latestRound ? snapshot.rounds.findIndex((round) => round.id === latestRound.id) + 1 : 0),
+    speakers: snapshot.speakers.map((speaker) => ({ ...speaker })),
     barrages: snapshot.barrages.map((barrage) => ({
       id: barrage.id,
       nickname: barrage.nickname,

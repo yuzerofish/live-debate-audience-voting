@@ -1,4 +1,4 @@
-export type Stage = 'lobby' | 'initial' | 'debate' | 'ending' | 'result';
+export type Stage = 'lobby' | 'opening' | 'initial' | 'debate' | 'ending' | 'result' | 'closed';
 
 export type Stance = 'affirmative' | 'negative' | 'undecided';
 
@@ -42,6 +42,12 @@ export interface RoundInfo {
   };
 }
 
+export interface Speaker {
+  id: string;
+  name: string;
+  side: Side;
+}
+
 export interface Barrage {
   id: string;
   nickname: string;
@@ -68,6 +74,7 @@ export interface LiveSnapshot {
   counts: Counts;
   conversion: Conversion;
   round: RoundInfo | null;
+  speakers: Speaker[];
   barrages: Barrage[];
   audience: AudienceState;
   result: ResultInfo | null;
@@ -75,23 +82,28 @@ export interface LiveSnapshot {
 
 export interface LiveActions {
   setStage: (stage: Stage) => Promise<void>;
+  configureEvent: (topic: string) => Promise<void>;
   changeStance: (stance: Side) => Promise<void>;
   sendBarrage: (content: string) => Promise<void>;
   deleteBarrage: (id: string) => Promise<void>;
   banAudience: (nickname: string) => Promise<void>;
   startRound: (speaker: string, side: Side) => Promise<void>;
+  configureSpeakers: (speakers: Speaker[]) => Promise<void>;
   endRound: () => Promise<void>;
   beginEnding: () => Promise<void>;
   undoEnding: () => Promise<void>;
   finalize: () => Promise<void>;
+  closeEvent: () => Promise<void>;
 }
 
 export const stageLabels: Record<Stage, string> = {
-  lobby: '观众入场',
+  lobby: '待开场',
+  opening: '正式开场',
   initial: '初始站队',
   debate: '观点交锋',
-  ending: '即将锁票',
+  ending: '最后站队',
   result: '结果揭晓',
+  closed: '活动结束',
 };
 
 export const stanceLabels: Record<Stance, string> = {

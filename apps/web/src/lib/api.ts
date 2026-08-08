@@ -1,4 +1,4 @@
-import type { LiveSnapshot, Side, Stage } from '../types';
+import type { LiveSnapshot, Side, Speaker, Stage } from '../types';
 
 const API_ROOT = import.meta.env.VITE_API_ROOT ?? '/api';
 const DEVICE_KEY = 'live-debate-device-token';
@@ -82,6 +82,13 @@ export const liveApi = {
       { host: true },
     ),
 
+  configureEvent: (eventId: string, topic: string) =>
+    requestSnapshot(
+      `/events/${eventId}/config`,
+      { method: 'PATCH', ...jsonBody({ topic }) },
+      { host: true },
+    ),
+
   deleteBarrage: (eventId: string, barrageId: string) =>
     requestSnapshot(
       `/events/${eventId}/barrages/${barrageId}`,
@@ -103,6 +110,13 @@ export const liveApi = {
       { host: true },
     ),
 
+  configureSpeakers: (eventId: string, speakers: Speaker[]) =>
+    requestSnapshot(
+      `/events/${eventId}/speakers`,
+      { method: 'PUT', ...jsonBody({ speakers }) },
+      { host: true },
+    ),
+
   endRound: (eventId: string) =>
     requestSnapshot(`/events/${eventId}/rounds/end`, { method: 'POST' }, { host: true }),
 
@@ -114,4 +128,7 @@ export const liveApi = {
 
   finalize: (eventId: string) =>
     requestSnapshot(`/events/${eventId}/ending/finalize`, { method: 'POST' }, { host: true }),
+
+  closeEvent: (eventId: string) =>
+    requestSnapshot(`/events/${eventId}/close`, { method: 'POST' }, { host: true }),
 };

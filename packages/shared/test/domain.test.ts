@@ -4,6 +4,7 @@ import {
   calculateFinalResult,
   cancelActivityEnd,
   changeParticipantStance,
+  completeActivity,
   createDebateActivity,
   createParticipant,
   endSpeechRound,
@@ -12,6 +13,8 @@ import {
   openInitialVoting,
   requestActivityEnd,
   startSpeechRound,
+  startOpening,
+  transitionActivity,
   type DebateActivity,
   type Participant,
   type Stance,
@@ -35,11 +38,14 @@ function vote(
 }
 
 function activityWithInitialVoting(): DebateActivity {
+  const lobby = createDebateActivity({
+    id: "show-1",
+    topic: "AI 会让人更自由吗？",
+    createdAt: 0,
+  });
+  const opening = valueOf(startOpening(lobby, 1));
   return valueOf(
-    openInitialVoting(
-      createDebateActivity({ id: "show-1", topic: "AI 会让人更自由吗？", createdAt: 0 }),
-      1,
-    ),
+    openInitialVoting(opening, 2),
   );
 }
 
@@ -285,7 +291,7 @@ describe("initial snapshot and scoring", () => {
 });
 
 describe("10-second end state machine", () => {
-  it("supports undo before expiry and finalizes only after expiry", () => {
+  it("supports undo, locks at result reveal, then ends without recalculating", () => {
     const { activity } = lock([]);
     const participant = createParticipant("during-countdown", 1);
     const participants = [participant];
@@ -316,20 +322,83 @@ describe("10-second end state machine", () => {
     expect(restored.endingCountdown).toBeNull();
 
     const endingAgain = valueOf(requestActivityEnd(restored, 200));
-    const ended = valueOf(
+    const revealed = valueOf(
       finalizeActivityEnd(endingAgain, participants, 200 + END_COUNTDOWN_MS),
     );
-    expect(ended.phase).toBe("ended");
-    expect(ended.finalResult?.winner).toBe("draw");
+    expect(revealed.phase).toBe("result_reveal");
+    expect(revealed.finalResult?.winner).toBe("draw");
 
     const lateVote = changeParticipantStance(
-      ended,
+      revealed,
       createParticipant("too-late", 1),
       "affirmative",
       200 + END_COUNTDOWN_MS + 1,
     );
     expect(lateVote.ok).toBe(false);
     if (!lateVote.ok) expect(lateVote.error.code).toBe("voting_closed");
+
+    const lockedResult = revealed.finalResult;
+    const ended = valueOf(
+      completeActivity(revealed, 200 + END_COUNTDOWN_MS + 2),
+    );
+    expect(ended.phase).toBe("ended");
+    expect(ended.finalResult).toBe(lockedResult);
+    expect(
+      finalizeActivityEnd(ended, participants, 200 + END_COUNTDOWN_MS + 3).ok,
+    ).toBe(false);
+  });
+});
+
+describe("activity phase sequence", () => {
+  it("follows the seven frozen phases through the command reducer", () => {
+    let activity = createDebateActivity({
+      id: "phase-show",
+      topic: "阶段是否清晰？",
+      createdAt: 0,
+    });
+    let participants: readonly Participant[] = [];
+    const phases = [activity.phase];
+
+    const commands = [
+      { type: "start_opening", at: 1 },
+      { type: "open_initial_voting", at: 2 },
+      { type: "lock_initial_votes", at: 3 },
+      { type: "request_end", at: 4 },
+      { type: "reveal_result", at: 4 + END_COUNTDOWN_MS },
+      { type: "complete_activity", at: 5 + END_COUNTDOWN_MS },
+    ] as const;
+
+    for (const command of commands) {
+      const transition = valueOf(
+        transitionActivity(activity, command, participants),
+      );
+      activity = transition.activity;
+      participants = transition.participants;
+      phases.push(activity.phase);
+    }
+
+    expect(phases).toEqual([
+      "lobby",
+      "opening",
+      "initial_voting",
+      "debating",
+      "ending_countdown",
+      "result_reveal",
+      "ended",
+    ]);
+  });
+
+  it("does not allow initial voting to skip the opening phase", () => {
+    const lobby = createDebateActivity({
+      id: "show-without-opening",
+      topic: "不能跳过开场",
+      createdAt: 0,
+    });
+
+    const result = openInitialVoting(lobby, 1);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("invalid_phase");
   });
 });
 

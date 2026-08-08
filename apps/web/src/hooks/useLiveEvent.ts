@@ -18,7 +18,7 @@ const STANCE_KEY = 'live-debate-current-stance';
 
 function stageFromQuery(fallback: Stage): Stage {
   const value = new URLSearchParams(window.location.search).get('stage');
-  return ['lobby', 'initial', 'debate', 'ending', 'result'].includes(value ?? '')
+  return ['lobby', 'opening', 'initial', 'debate', 'ending', 'result', 'closed'].includes(value ?? '')
     ? (value as Stage)
     : fallback;
 }
@@ -36,6 +36,7 @@ function mergeSnapshot(next: LiveSnapshot, current: LiveSnapshot): LiveSnapshot 
     counts: { ...current.counts, ...next.counts },
     conversion: { ...current.conversion, ...next.conversion },
     barrages: Array.isArray(next.barrages) ? next.barrages : current.barrages,
+    speakers: Array.isArray(next.speakers) ? next.speakers : current.speakers,
     audience: next.audience ? { ...current.audience, ...next.audience } : current.audience,
     round: next.round === undefined ? current.round : next.round,
     result: next.result === undefined ? current.result : next.result,
@@ -100,6 +101,10 @@ export function useLiveEvent(role: ClientRole): {
   }, [accept]);
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('mock') === '1') {
+      setConnection('demo');
+      return;
+    }
     let active = true;
     void liveApi
       .getCurrent()
@@ -168,6 +173,27 @@ export function useLiveEvent(role: ClientRole): {
     [accept],
   );
 
+  const synchronizeConfiguration = useCallback(
+    async (
+      remote: (current: LiveSnapshot) => Promise<LiveSnapshot | null>,
+      successMessage: string,
+      failureMessage: string,
+    ) => {
+      const before = snapshotRef.current;
+      try {
+        const incoming = await remote(before);
+        if (!incoming) throw new Error('Missing synchronized snapshot');
+        accept(incoming);
+        setNotice(successMessage);
+      } catch (error) {
+        setConnection('demo');
+        setNotice(failureMessage);
+        throw error;
+      }
+    },
+    [accept],
+  );
+
   const actions = useMemo<LiveActions>(
     () => ({
       setStage: async (stage) => {
@@ -184,6 +210,16 @@ export function useLiveEvent(role: ClientRole): {
             };
           },
           (current) => liveApi.setStage(current.event.id, stage),
+        );
+      },
+
+      configureEvent: async (topic) => {
+        const clean = topic.trim().slice(0, 120);
+        if (!clean) return;
+        await synchronizeConfiguration(
+          (current) => liveApi.configureEvent(current.event.id, clean),
+          '辩题已更新',
+          '辩题同步失败，请检查现场连接后重试',
         );
       },
 
@@ -281,6 +317,14 @@ export function useLiveEvent(role: ClientRole): {
         );
       },
 
+      configureSpeakers: async (speakers) => {
+        await synchronizeConfiguration(
+          (current) => liveApi.configureSpeakers(current.event.id, speakers),
+          '参赛者名单已保存',
+          '名单同步失败，请检查现场连接后重试',
+        );
+      },
+
       endRound: async () => {
         await mutate(
           (current) => ({
@@ -316,7 +360,7 @@ export function useLiveEvent(role: ClientRole): {
             version: current.version + 1,
           }),
           (current) => liveApi.undoEnding(current.event.id),
-          '已撤销结束',
+          '已撤回最后站队',
         );
       },
 
@@ -331,8 +375,20 @@ export function useLiveEvent(role: ClientRole): {
           (current) => liveApi.finalize(current.event.id),
         );
       },
+
+      closeEvent: async () => {
+        await mutate(
+          (current) => ({
+            ...current,
+            event: { ...current.event, stage: 'closed', lockEndsAt: null },
+            version: current.version + 1,
+          }),
+          (current) => liveApi.closeEvent(current.event.id),
+          '本场活动已关闭',
+        );
+      },
     }),
-    [mutate],
+    [mutate, synchronizeConfiguration],
   );
 
   return { snapshot, connection, notice, actions };

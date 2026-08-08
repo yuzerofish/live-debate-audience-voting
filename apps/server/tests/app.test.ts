@@ -39,6 +39,14 @@ describe('Fastify and Socket.IO integration', () => {
     });
     expect(unauthorized.statusCode).toBe(401);
 
+    const opening = await app.inject({
+      method: 'PATCH',
+      url: '/api/events/demo/stage',
+      headers: HOST_HEADERS,
+      payload: { stage: 'opening' },
+    });
+    expect(opening.json().snapshot.event.stage).toBe('opening');
+
     const opened = await app.inject({
       method: 'PATCH',
       url: '/api/events/demo/stage',
@@ -90,6 +98,14 @@ describe('Fastify and Socket.IO integration', () => {
     });
 
     await waitForEvent(client, 'event:snapshot');
+    const openingChanged = waitForEvent(client, 'stage:changed');
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/events/demo/stage',
+      headers: HOST_HEADERS,
+      payload: { stage: 'opening' },
+    });
+    await openingChanged;
     const stageChanged = waitForEvent(client, 'stage:changed');
     const response = await app.inject({
       method: 'PATCH',
@@ -101,6 +117,21 @@ describe('Fastify and Socket.IO integration', () => {
 
     const eventPayload = (await stageChanged) as { snapshot: { event: { stage: string } } };
     expect(eventPayload.snapshot.event.stage).toBe('initial');
+
+    const configuredEvent = waitForEvent(client, 'event:configured');
+    const configured = await app.inject({
+      method: 'PATCH',
+      url: '/api/events/demo/config',
+      headers: HOST_HEADERS,
+      payload: { topic: 'AI 会让我们变得更善于表达吗？' },
+    });
+    expect(configured.statusCode).toBe(200);
+    expect(configured.json().snapshot.event).toMatchObject({
+      title: 'AI 会让我们变得更善于表达吗？',
+      topic: 'AI 会让我们变得更善于表达吗？',
+    });
+    const configuredPayload = (await configuredEvent) as { snapshot: { event: { topic: string } } };
+    expect(configuredPayload.snapshot.event.topic).toBe('AI 会让我们变得更善于表达吗？');
   });
 });
 

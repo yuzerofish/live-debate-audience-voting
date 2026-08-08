@@ -112,9 +112,28 @@ function AudienceLobby({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
         <span className="live-orbit"><i /></span>
         <div>
           <strong>欢迎来到现场</strong>
-          <p>主持人正在准备，初始站队开放后会自动更新。</p>
+          <p>主持人正在准备，正式开场后会自动更新。</p>
         </div>
       </div>
+      <AudienceIdentity snapshot={snapshot} />
+    </main>
+  );
+}
+
+function AudienceOpening({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
+  return (
+    <main className="audience-main audience-main--opening">
+      <StageKicker stage="opening" label="演出已经开始" />
+      <span className="audience-question-label">今晚辩题</span>
+      <h1>{snapshot.event.title}</h1>
+      <div className="audience-opening-cue">
+        <span>正方</span>
+        <i aria-hidden="true" />
+        <strong>先听开场</strong>
+        <i aria-hidden="true" />
+        <span>反方</span>
+      </div>
+      <p className="stance-hint">初始站队即将开放，你的第一印象不必保留。</p>
       <AudienceIdentity snapshot={snapshot} />
     </main>
   );
@@ -160,12 +179,12 @@ function AudienceDebate({ snapshot, actions }: { snapshot: LiveSnapshot; actions
 function AudienceEnding({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
   return (
     <main className="audience-main audience-main--ending">
-      <StageKicker stage="ending" label="最后确认" />
+      <StageKicker stage="ending" label="最后站队" />
       <h1>{snapshot.event.title}</h1>
       <Countdown endsAt={snapshot.event.lockEndsAt} label="距离锁定立场" />
       <AudienceIdentity snapshot={snapshot} />
       <StanceButtons snapshot={snapshot} onChange={() => undefined} disabled />
-      <p className="stance-hint">主持人已发起结束流程，撤销窗口内请留在当前页面。</p>
+      <p className="stance-hint">主持人已开始最后站队；倒计时内请确认你的最终立场。</p>
     </main>
   );
 }
@@ -184,6 +203,21 @@ function AudienceResult({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
   );
 }
 
+function AudienceClosed({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
+  return (
+    <main className="audience-main audience-main--closed">
+      <StageKicker stage="closed" label="本场活动已结束" />
+      <h1>谢谢你认真站过这一边。</h1>
+      <p className="closed-topic">{snapshot.event.title}</p>
+      <AudienceIdentity snapshot={snapshot} />
+      <div className="audience-closed-note">
+        <strong>立场没有标准答案</strong>
+        <span>但每一次改变，都让这场对话真实发生。</span>
+      </div>
+    </main>
+  );
+}
+
 export function AudiencePage(): JSX.Element {
   const { snapshot, connection, notice, actions } = useLiveEvent('audience');
   const stage = snapshot.event.stage;
@@ -196,10 +230,12 @@ export function AudiencePage(): JSX.Element {
       className="audience-app"
     >
       {stage === 'lobby' && <AudienceLobby snapshot={snapshot} />}
+      {stage === 'opening' && <AudienceOpening snapshot={snapshot} />}
       {stage === 'initial' && <AudienceInitial snapshot={snapshot} actions={actions} />}
       {stage === 'debate' && <AudienceDebate snapshot={snapshot} actions={actions} />}
       {stage === 'ending' && <AudienceEnding snapshot={snapshot} />}
       {stage === 'result' && <AudienceResult snapshot={snapshot} />}
+      {stage === 'closed' && <AudienceClosed snapshot={snapshot} />}
       <Notice>{notice}</Notice>
     </StageChrome>
   );
