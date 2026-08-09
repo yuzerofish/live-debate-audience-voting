@@ -1,0 +1,80 @@
+{
+  "/": {
+    "robots": "index, follow, max-image-preview:large",
+    "locales": {
+      "zh-CN": {
+        "title": "观点擂台｜现场辩论实时投票与观众互动系统",
+        "description": "观点擂台是一套源码公开的现场辩论实时投票系统：观众扫码参与并实时改票，主持人控制流程与锁票，大屏同步展示观点变化和互动弹幕。"
+      },
+      "en": {
+        "title": "Guandian Arena | Live Debate Audience Voting",
+        "description": "A source-available live debate voting system with QR-code audience entry, real-time stance changes, a host console, a shared stage screen, and moderated messages."
+      }
+    }
+  },
+  "/about": {
+    "robots": "index, follow, max-image-preview:large",
+    "locales": {
+      "zh-CN": {
+        "title": "产品说明与 FAQ｜观点擂台",
+        "description": "了解观点擂台的扫码投票、实时改票、锁票、主持控制台、现场大屏、源码授权状态与适用场景，并查看中英文常见问题。"
+      },
+      "en": {
+        "title": "Product Guide and FAQ | Guandian Arena",
+        "description": "Learn how Guandian Arena handles QR-code voting, live stance changes, vote locking, host control, stage display, source availability, and common event questions."
+      }
+    }
+  },
+  "/screen": {
+    "robots": "noindex, nofollow, noarchive",
+    "locales": {
+      "zh-CN": {
+        "title": "现场大屏｜观点擂台",
+        "description": "观点擂台的活动现场展示页，用于呈现入场二维码、辩题、发言进度、实时互动与最终结果。"
+      },
+      "en": {
+        "title": "Stage Screen | Guandian Arena",
+        "description": "The live stage view for the join QR code, debate motion, speaker timing, audience interaction, vote movement, and final result."
+      }
+    }
+  },
+  "/audience": {
+    "robots": "noindex, nofollow, noarchive",
+    "locales": {
+      "zh-CN": {
+        "title": "观众扫码投票｜观点擂台",
+        "description": "观点擂台的现场观众参与页，用于匿名站队、实时改票和发送互动弹幕。"
+      },
+      "en": {
+        "title": "Audience Voting | Guandian Arena",
+        "description": "The live audience view for joining anonymously, choosing or changing a stance, and sending moderated messages."
+      }
+    }
+  },
+  "/host": {
+    "robots": "noindex, nofollow, noarchive",
+    "locales": {
+      "zh-CN": {
+        "title": "主持控制台｜观点擂台",
+        "description": "观点擂台的主持人现场控制台，用于配置辩题、推进流程、管理发言、弹幕与锁票。"
+      },
+      "en": {
+        "title": "Host Console | Guandian Arena",
+        "description": "The live host console for configuring the motion, advancing event stages, managing speakers and messages, and locking the final vote."
+      }
+    }
+  },
+  "/support": {
+    "robots": "noindex, follow, noarchive",
+    "locales": {
+      "zh-CN": {
+        "title": "支持与合作｜观点擂台",
+        "description": "自愿支持观点擂台的持续维护，或联系团队讨论现场互动、网站与活动合作。"
+      },
+      "en": {
+        "title": "Support and Collaboration | Guandian Arena",
+        "description": "Support ongoing maintenance voluntarily or contact the team about live interaction, websites, and event collaboration."
+      }
+    }
+  }
+}

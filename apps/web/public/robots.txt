@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /debate-arena/
+
+Sitemap: https://yusually.it.com/debate-arena/sitemap.xml

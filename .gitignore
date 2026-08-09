@@ -7,3 +7,6 @@ coverage/
 !.env.example
 *.log
 *.tsbuildinfo
+apps/web/test-results/
+apps/web/playwright-report/
+artifacts/seo-validation/

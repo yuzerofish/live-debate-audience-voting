@@ -1,0 +1,153 @@
+{
+  "repositoryUrl": "https://github.com/yuzerofish/live-debate-audience-voting",
+  "locales": {
+    "zh-CN": {
+      "eyebrow": "SOURCE AVAILABLE · LIVE DEBATE AUDIENCE VOTING",
+      "definitionTitle": "让观众在现场表达立场，也看见观点如何变化",
+      "definition": "观点擂台连接观众手机端、主持控制台和现场大屏。观众扫码加入并实时改票，主持人推进活动流程，大屏同步展示发言、票数和互动弹幕。",
+      "featuresTitle": "一套系统，服务三种现场角色",
+      "features": [
+        {
+          "title": "扫码即进，无需下载",
+          "detail": "观众用手机浏览器扫描现场二维码即可加入，无需安装 App，也不要求注册账号。"
+        },
+        {
+          "title": "立场实时变化",
+          "detail": "开放投票期间，每台设备保留一个当前立场；观众被说服后可以换边，现场人数随之同步。"
+        },
+        {
+          "title": "主持控制全流程",
+          "detail": "主持人可配置辩题与选手、推进七个活动阶段、开始发言轮次、倒计时并最终锁票。"
+        },
+        {
+          "title": "大屏与弹幕同场",
+          "detail": "现场大屏展示入场二维码、辩题、发言进度、票数变化和结果，弹幕可由主持人治理。"
+        }
+      ],
+      "scenariosTitle": "适用场景",
+      "scenarios": [
+        "校园辩论赛与社团活动",
+        "论坛圆桌与主题沙龙",
+        "企业培训与工作坊",
+        "品牌活动与公众讨论"
+      ],
+      "faqTitle": "常见问题",
+      "faq": [
+        {
+          "question": "观点擂台是什么？",
+          "answer": "观点擂台是一套源码公开的现场辩论实时投票与观众互动系统，把观众手机端、主持控制台和现场大屏连接在同一场活动中。"
+        },
+        {
+          "question": "它适合哪些现场场景？",
+          "answer": "它适合辩论赛、论坛圆桌、校园活动、企业培训、主题沙龙和需要观众表达立场的线下互动活动。"
+        },
+        {
+          "question": "观众需要下载 App 或注册吗？",
+          "answer": "不需要。观众扫描现场二维码后，直接在手机浏览器中加入；系统使用浏览器中的匿名设备身份保存当前立场。"
+        },
+        {
+          "question": "观众可以实时改票吗？",
+          "answer": "可以。在主持人锁票前，观众可随时在正方与反方之间切换。系统更新每台设备的当前立场，而不是累计重复投票。"
+        },
+        {
+          "question": "锁票后还能修改立场吗？",
+          "answer": "不能。主持人结束投票并锁定结果后，观众端会停止接受立场变更，现场大屏展示最终结果。"
+        },
+        {
+          "question": "主持控制台能做什么？",
+          "answer": "主持人可以配置辩题和参赛者、控制开场与投票阶段、选择当轮发言者、查看实时状态、管理弹幕并锁定最终结果。"
+        },
+        {
+          "question": "现场大屏会展示什么？",
+          "answer": "大屏会展示入场二维码、当前辩题、活动阶段、发言者与计时、票数变化、经审核的弹幕以及最终结果。"
+        },
+        {
+          "question": "它与普通投票工具有什么不同？",
+          "answer": "普通投票工具通常只收集一次答案；观点擂台围绕辩论过程设计，关注观众立场如何被发言影响，并把主持流程、实时改票和现场展示放在同一个系统里。"
+        },
+        {
+          "question": "项目是否开源？",
+          "answer": "源代码已公开在 GitHub，但仓库目前没有附加开源许可证。阅读和本地运行之外的复制、修改、分发或商用权限，需要先联系作者确认。"
+        },
+        {
+          "question": "可以自己部署吗？",
+          "answer": "README 提供了本地运行方式。正式部署前还需要自行配置域名、运行环境、持久化存储和安全策略，并遵守仓库当前的授权说明。"
+        }
+      ]
+    },
+    "en": {
+      "eyebrow": "SOURCE AVAILABLE · LIVE DEBATE AUDIENCE VOTING",
+      "definitionTitle": "Let an audience take a side and see how opinions change",
+      "definition": "Guandian Arena connects audience phones, a host console, and a shared stage screen. People join by QR code and change sides in real time, while the host advances the event and the screen keeps the room in sync.",
+      "featuresTitle": "One system for three live-event roles",
+      "features": [
+        {
+          "title": "Join by QR code",
+          "detail": "Audience members enter from a mobile browser without installing an app or creating an account."
+        },
+        {
+          "title": "Change sides in real time",
+          "detail": "Each device keeps one current stance while voting is open, so a persuaded audience member can switch sides without creating duplicate votes."
+        },
+        {
+          "title": "Host the full event flow",
+          "detail": "The host configures the motion and speakers, advances seven stages, runs speaking rounds and countdowns, and locks the final vote."
+        },
+        {
+          "title": "Share votes and messages on stage",
+          "detail": "The stage screen shows the join QR code, motion, speaker timing, vote movement, moderated messages, and the final result."
+        }
+      ],
+      "scenariosTitle": "Designed for",
+      "scenarios": [
+        "School debates and student events",
+        "Forums, panels, and community salons",
+        "Company training and workshops",
+        "Brand events and public discussions"
+      ],
+      "faqTitle": "Frequently asked questions",
+      "faq": [
+        {
+          "question": "What is Guandian Arena?",
+          "answer": "Guandian Arena is a source-available, real-time audience voting system that connects audience phones, a host console, and a shared stage screen during a live debate."
+        },
+        {
+          "question": "What kinds of events does it support?",
+          "answer": "It is designed for debates, panel discussions, school events, company workshops, community salons, and other in-person events where the audience takes a position."
+        },
+        {
+          "question": "Do audience members need an app or an account?",
+          "answer": "No. They scan a QR code and join in a mobile browser. An anonymous device identity keeps the current stance for that browser."
+        },
+        {
+          "question": "Can an audience member change their vote?",
+          "answer": "Yes. Until the host locks voting, an audience member can switch between the affirmative and negative sides. The system updates one current stance per device instead of adding duplicate votes."
+        },
+        {
+          "question": "Can a stance change after voting is locked?",
+          "answer": "No. Once the host locks the result, the audience view stops accepting stance changes and the stage screen presents the final result."
+        },
+        {
+          "question": "What can the host console control?",
+          "answer": "The host can configure the motion and speakers, advance event stages, select speakers, monitor live state, moderate audience messages, and lock the final result."
+        },
+        {
+          "question": "What appears on the stage screen?",
+          "answer": "The screen can show the join QR code, motion, event stage, current speaker and timer, vote movement, moderated messages, and the final result."
+        },
+        {
+          "question": "How is it different from a standard poll?",
+          "answer": "A standard poll usually collects one answer. Guandian Arena is organized around the debate process and shows how audience positions change as people hear each side."
+        },
+        {
+          "question": "Is the project open source?",
+          "answer": "The source code is public on GitHub, but the repository does not currently include an open-source license. Contact the author before copying, modifying, distributing, or using it commercially."
+        },
+        {
+          "question": "Can I deploy it myself?",
+          "answer": "The README explains local setup. A production deployment still needs its own domain, runtime, persistent storage, security configuration, and compliance with the repository's current permission notice."
+        }
+      ]
+    }
+  }
+}

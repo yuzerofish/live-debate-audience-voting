@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import supportQr from '../assets/support-wechat-qr.png';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LogoMark } from '../components/StageChrome';
+import productContent from '../content/product.json';
 import { useI18n } from '../i18n/I18nProvider';
 import { appHref } from '../lib/navigation';
 
-const repositoryUrl = 'https://github.com/yuzerofish/live-debate-audience-voting';
-
 export function AboutPage(): JSX.Element {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const content = productContent.locales[locale];
+  const repositoryUrl = productContent.repositoryUrl;
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const resetTimer = useRef<number | null>(null);
 
@@ -84,6 +85,22 @@ export function AboutPage(): JSX.Element {
             </div>
           </article>
         </div>
+
+        <section className="faq-section" aria-labelledby="faq-title">
+          <div className="faq-section__head">
+            <span>FAQ</span>
+            <h2 id="faq-title">{content.faqTitle}</h2>
+            <p>{content.definition}</p>
+          </div>
+          <div className="faq-list">
+            {content.faq.map((item) => (
+              <details key={item.question}>
+                <summary>{item.question}</summary>
+                <p>{item.answer}</p>
+              </details>
+            ))}
+          </div>
+        </section>
       </main>
     </div>
   );

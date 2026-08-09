@@ -1,11 +1,13 @@
 import debateSilhouette from '../assets/debate-silhouette-v1.png';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LogoMark } from '../components/StageChrome';
+import productContent from '../content/product.json';
 import { useI18n } from '../i18n/I18nProvider';
 import { appHref } from '../lib/navigation';
 
 export function HomePage(): JSX.Element {
-  const { stanceLabel, t } = useI18n();
+  const { locale, stanceLabel, t } = useI18n();
+  const content = productContent.locales[locale];
   return (
     <main className="poster-home">
       <header className="poster-home__header">
@@ -57,6 +59,34 @@ export function HomePage(): JSX.Element {
             <i aria-hidden="true">→</i>
           </a>
         </nav>
+      </section>
+
+      <section className="product-overview" aria-labelledby="product-overview-title">
+        <div className="product-overview__intro">
+          <p>{content.eyebrow}</p>
+          <h2 id="product-overview-title">{content.definitionTitle}</h2>
+          <span>{content.definition}</span>
+        </div>
+        <div className="product-overview__features" aria-label={content.featuresTitle}>
+          {content.features.map((feature) => (
+            <article key={feature.title}>
+              <h3>{feature.title}</h3>
+              <p>{feature.detail}</p>
+            </article>
+          ))}
+        </div>
+        <div className="product-overview__footer">
+          <div>
+            <strong>{content.scenariosTitle}</strong>
+            <ul>
+              {content.scenarios.map((scenario) => <li key={scenario}>{scenario}</li>)}
+            </ul>
+          </div>
+          <nav aria-label={content.featuresTitle}>
+            <a href={appHref('/about')}>{content.faqTitle}</a>
+            <a href={productContent.repositoryUrl} target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          </nav>
+        </div>
       </section>
     </main>
   );

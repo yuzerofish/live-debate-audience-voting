@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+  base: process.env.PUBLIC_BASE_PATH ?? (command === 'build' ? '/debate-arena/' : '/'),
   plugins: [react()],
   server: {
     port: 5173,
@@ -18,4 +19,4 @@ export default defineConfig({
     port: 4173,
     strictPort: false,
   },
-});
+}));

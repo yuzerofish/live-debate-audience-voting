@@ -8,8 +8,9 @@ export function appHref(path: string): string {
   if (path === '/') return baseUrl;
 
   const view = path.replace(/^\//, '');
+  if (['about', 'support'].includes(view)) return `${baseUrl}${view}/`;
   const params = new URLSearchParams({ view });
-  if (!['about', 'support'].includes(view)) params.set('mock', '1');
+  params.set('mock', '1');
   return `${baseUrl}?${params.toString()}`;
 }
 

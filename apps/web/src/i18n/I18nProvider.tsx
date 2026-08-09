@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { currentAppPath } from '../lib/navigation';
+import { applyPageMetadata, isPublicPath } from '../lib/seo';
 import type { ConnectionMode, Stage, Stance } from '../types';
 import {
   connectionMessageKeys,
@@ -41,8 +43,8 @@ export function I18nProvider({ children }: { children: ReactNode }): JSX.Element
 
   useEffect(() => {
     document.documentElement.lang = locale;
-    document.title = t('meta.title');
-    document.querySelector('meta[name="description"]')?.setAttribute('content', t('meta.description'));
+    const path = currentAppPath();
+    if (isPublicPath(path)) applyPageMetadata(path, locale);
     try {
       window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
     } catch {
