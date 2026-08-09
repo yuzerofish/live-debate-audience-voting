@@ -40,10 +40,22 @@ export function SupportPage(): JSX.Element {
               观点擂台还在生长。你的支持，会被用在设计、模型调用、前端实现与持续打磨上，让下一次灵感不只停在一句“要不试试”。
             </p>
 
-            <div className="support-promise" aria-label="支持说明">
-              <span>金额由你输入</span>
-              <span>不设捐赠档位</span>
-              <span>每一份都算数</span>
+            <div className="support-token-pitch" aria-label="从一个 token 到一亿 token 的支持价值">
+              <div className="support-token-pitch-value">
+                <span>从</span>
+                <strong>1 token</strong>
+                <small>每一个都算数</small>
+              </div>
+              <div className="support-token-pitch-arrow" aria-hidden="true">
+                <i />
+                <span>→</span>
+              </div>
+              <div className="support-token-pitch-value support-token-pitch-value--end">
+                <span>到</span>
+                <strong>1 亿 token</strong>
+                <small>≈ ¥30 · 一杯咖啡</small>
+              </div>
+              <p>一杯咖啡的支持，能让我们继续制作一座高级网站。</p>
             </div>
           </div>
 
