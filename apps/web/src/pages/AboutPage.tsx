@@ -35,7 +35,7 @@ export function AboutPage(): JSX.Element {
           <LogoMark />
           <span><strong>观点擂台</strong><small>关于本系统</small></span>
         </a>
-        <nav><a href={appHref('/screen')}>现场大屏</a><a href={appHref('/audience')}>观众入口</a><a href={appHref('/host')}>主持控制台</a></nav>
+        <nav><a href={appHref('/screen')}>现场大屏</a><a href={appHref('/audience')}>观众入口</a><a href={appHref('/host')}>主持控制台</a><a href={appHref('/support')}>支持我们</a></nav>
       </header>
       <main className="about-main">
         <section className="about-hero">

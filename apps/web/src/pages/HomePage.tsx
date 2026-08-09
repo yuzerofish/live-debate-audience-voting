@@ -72,6 +72,7 @@ export function HomePage(): JSX.Element {
         <nav className="home-nav" aria-label="官网导航">
           <a href="#soul">为什么辩论</a>
           <a href="#entrances">现场入口</a>
+          <a href={appHref('/support')}>支持我们</a>
           <a href={appHref('/about')}>关于系统</a>
           <a className="home-nav-cta" href={appHref('/audience')}>
             进入现场
@@ -174,7 +175,7 @@ export function HomePage(): JSX.Element {
           <LogoMark />
           <strong>观点擂台</strong>
         </a>
-        <p>观点可以不同，但每一次认真倾听都算数。</p>
+        <p><a href={appHref('/support')}>支持独立创作 · 请我们喝杯咖啡</a></p>
         <span>LIVE DEBATE · 现场互动辩论</span>
       </footer>
     </div>

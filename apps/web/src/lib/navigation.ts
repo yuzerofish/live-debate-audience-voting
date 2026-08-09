@@ -1,7 +1,7 @@
 const baseUrl = import.meta.env.BASE_URL;
 const isSubpathBuild = baseUrl !== '/';
 
-const knownViews = new Set(['screen', 'audience', 'host', 'about']);
+const knownViews = new Set(['screen', 'audience', 'host', 'about', 'support']);
 
 export function appHref(path: string): string {
   if (!isSubpathBuild) return path;
@@ -9,7 +9,7 @@ export function appHref(path: string): string {
 
   const view = path.replace(/^\//, '');
   const params = new URLSearchParams({ view });
-  if (view !== 'about') params.set('mock', '1');
+  if (!['about', 'support'].includes(view)) params.set('mock', '1');
   return `${baseUrl}?${params.toString()}`;
 }
 
