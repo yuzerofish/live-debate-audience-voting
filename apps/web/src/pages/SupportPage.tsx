@@ -53,9 +53,9 @@ export function SupportPage(): JSX.Element {
               <div className="support-token-pitch-value support-token-pitch-value--end">
                 <span>到</span>
                 <strong>1 亿 token</strong>
-                <small>≈ ¥30 · 一杯咖啡</small>
+                <small>RMB 30 块</small>
               </div>
-              <p>大约 1 亿 token，我们就能再认真做出一座高级网站。</p>
+              <p>大约 1 亿 token，RMB 30 块，相当于一杯咖啡的价格。</p>
             </div>
           </div>
 
@@ -98,8 +98,8 @@ export function SupportPage(): JSX.Element {
             </div>
             <div className="support-token-mark support-token-mark--end">
               <span>1 亿</span>
-              <strong>token · 约 ¥30</strong>
-              <p>模型能多跑几轮，页面也能继续往下做。</p>
+              <strong>token · RMB 30 块</strong>
+              <p>相当于一杯咖啡的价格。</p>
             </div>
           </div>
 
