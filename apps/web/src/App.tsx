@@ -4,20 +4,24 @@ import { ScreenPage } from './pages/ScreenPage';
 import { AboutPage } from './pages/AboutPage';
 import { HomePage } from './pages/HomePage';
 import { SupportPage } from './pages/SupportPage';
+import { LanguageSwitch } from './components/LanguageSwitch';
+import { useI18n } from './i18n/I18nProvider';
 import { appHref, currentAppPath } from './lib/navigation';
 
 function NotFound(): JSX.Element {
+  const { t } = useI18n();
   return (
     <main className="not-found">
-      <span>观点擂台</span>
-      <h1>这里没有正在进行的页面</h1>
-      <p>请选择你在现场中的位置。</p>
+      <LanguageSwitch className="not-found__language" />
+      <span>{t('notFound.eyebrow')}</span>
+      <h1>{t('notFound.title')}</h1>
+      <p>{t('notFound.body')}</p>
       <nav>
-        <a href={appHref('/screen')}>现场大屏</a>
-        <a href={appHref('/audience')}>观众入口</a>
-        <a href={appHref('/host')}>主持控制台</a>
-        <a href={appHref('/about')}>关于系统</a>
-        <a href={appHref('/support')}>支持我们</a>
+        <a href={appHref('/screen')}>{t('nav.screen')}</a>
+        <a href={appHref('/audience')}>{t('nav.audience')}</a>
+        <a href={appHref('/host')}>{t('nav.host')}</a>
+        <a href={appHref('/about')}>{t('nav.about')}</a>
+        <a href={appHref('/support')}>{t('nav.support')}</a>
       </nav>
     </main>
   );

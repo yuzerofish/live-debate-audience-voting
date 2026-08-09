@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getMockSnapshot } from '../data/mock';
 import { getDeviceToken, liveApi } from '../lib/api';
 import { createLiveSocket } from '../lib/socket';
+import { useI18n } from '../i18n/I18nProvider';
 import type {
   Barrage,
   ConnectionMode,
@@ -71,6 +72,7 @@ export function useLiveEvent(role: ClientRole): {
   notice: string | null;
   actions: LiveActions;
 } {
+  const { stanceLabel, t } = useI18n();
   const initial = useMemo(
     () => withRememberedStance(getMockSnapshot(stageFromQuery(defaultStage(role)))),
     [role],
@@ -167,10 +169,10 @@ export function useLiveEvent(role: ClientRole): {
         if (successMessage) setNotice(successMessage);
       } catch {
         setConnection('demo');
-        if (successMessage) setNotice(`${successMessage}（本地演示）`);
+        if (successMessage) setNotice(`${successMessage}${t('notice.demoSuffix')}`);
       }
     },
-    [accept],
+    [accept, t],
   );
 
   const synchronizeConfiguration = useCallback(
@@ -218,8 +220,8 @@ export function useLiveEvent(role: ClientRole): {
         if (!clean) return;
         await synchronizeConfiguration(
           (current) => liveApi.configureEvent(current.event.id, clean),
-          '辩题已更新',
-          '辩题同步失败，请检查现场连接后重试',
+          t('notice.topicUpdated'),
+          t('notice.topicSyncFailed'),
         );
       },
 
@@ -242,7 +244,7 @@ export function useLiveEvent(role: ClientRole): {
             };
           },
           (current) => liveApi.changeStance(current.event.id, target),
-          `已站到${target === 'affirmative' ? '正方' : '反方'}`,
+          t('notice.stanceChanged', { side: stanceLabel(target) }),
         );
       },
 
@@ -266,7 +268,7 @@ export function useLiveEvent(role: ClientRole): {
             };
           },
           (current) => liveApi.sendBarrage(current.event.id, clean),
-          '弹幕已发出',
+          t('notice.barrageSent'),
         );
       },
 
@@ -278,7 +280,7 @@ export function useLiveEvent(role: ClientRole): {
             version: current.version + 1,
           }),
           (current) => liveApi.deleteBarrage(current.event.id, id),
-          '弹幕已移除',
+          t('notice.barrageRemoved'),
         );
       },
 
@@ -292,7 +294,7 @@ export function useLiveEvent(role: ClientRole): {
             version: current.version + 1,
           }),
           (current) => liveApi.banAudience(current.event.id, nickname),
-          `${nickname} 已禁言`,
+          t('notice.audienceMuted', { nickname }),
         );
       },
 
@@ -313,15 +315,15 @@ export function useLiveEvent(role: ClientRole): {
             version: current.version + 1,
           }),
           (current) => liveApi.startRound(current.event.id, speaker, side),
-          '发言已开始',
+          t('notice.roundStarted'),
         );
       },
 
       configureSpeakers: async (speakers) => {
         await synchronizeConfiguration(
           (current) => liveApi.configureSpeakers(current.event.id, speakers),
-          '参赛者名单已保存',
-          '名单同步失败，请检查现场连接后重试',
+          t('notice.speakersSaved'),
+          t('notice.speakersSyncFailed'),
         );
       },
 
@@ -333,7 +335,7 @@ export function useLiveEvent(role: ClientRole): {
             version: current.version + 1,
           }),
           (current) => liveApi.endRound(current.event.id),
-          '本轮快照已保存',
+          t('notice.roundSaved'),
         );
       },
 
@@ -360,7 +362,7 @@ export function useLiveEvent(role: ClientRole): {
             version: current.version + 1,
           }),
           (current) => liveApi.undoEnding(current.event.id),
-          '已撤回最后站队',
+          t('notice.endingUndone'),
         );
       },
 
@@ -384,11 +386,11 @@ export function useLiveEvent(role: ClientRole): {
             version: current.version + 1,
           }),
           (current) => liveApi.closeEvent(current.event.id),
-          '本场活动已关闭',
+          t('notice.eventClosed'),
         );
       },
     }),
-    [mutate, synchronizeConfiguration],
+    [mutate, stanceLabel, synchronizeConfiguration, t],
   );
 
   return { snapshot, connection, notice, actions };

@@ -1,23 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../i18n/I18nProvider';
 import type { Barrage } from '../types';
-
-const TRACK_COUNT = 5;
-const MAX_ON_SCREEN = 14;
-const DISPATCH_INTERVAL_MS = 115;
-const PIXELS_PER_SECOND = 560;
-const SAFE_GAP_PX = 72;
+import {
+  BARRAGE_MOTION,
+  barrageDurationSeconds,
+  enqueueBarrages,
+  estimatedBarrageWidth,
+  trackReleaseDelayMs,
+} from './barrageScheduler';
 
 interface ActiveBarrage {
   barrage: Barrage;
   track: number;
   duration: number;
   streamWidth: number;
-}
-
-function estimatedWidth(barrage: Barrage): number {
-  const contentWidth = Array.from(barrage.content).length * 15;
-  const nicknameWidth = Array.from(barrage.nickname).length * 10;
-  return Math.min(520, Math.max(190, contentWidth + nicknameWidth + 66));
 }
 
 function useReducedMotion(): boolean {
@@ -44,10 +40,11 @@ function BarrageContent({ barrage }: { barrage: Barrage }): JSX.Element {
 }
 
 export function BarrageLane({ barrages }: { barrages: Barrage[] }): JSX.Element {
+  const { t } = useI18n();
   const streamRef = useRef<HTMLDivElement>(null);
   const pendingRef = useRef<Barrage[]>([]);
   const seenRef = useRef(new Set<string>());
-  const trackAvailableAtRef = useRef(Array.from({ length: TRACK_COUNT }, () => 0));
+  const trackAvailableAtRef = useRef(Array.from({ length: BARRAGE_MOTION.trackCount }, () => 0));
   const [active, setActive] = useState<ActiveBarrage[]>([]);
   const reducedMotion = useReducedMotion();
   const visible = useMemo(() => barrages.filter((item) => item.status === 'visible'), [barrages]);
@@ -57,7 +54,7 @@ export function BarrageLane({ barrages }: { barrages: Barrage[] }): JSX.Element 
       .filter((item) => !seenRef.current.has(item.id))
       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
     incoming.forEach((item) => seenRef.current.add(item.id));
-    pendingRef.current.push(...incoming);
+    pendingRef.current = enqueueBarrages(pendingRef.current, incoming);
   }, [visible]);
 
   useEffect(() => {
@@ -71,30 +68,30 @@ export function BarrageLane({ barrages }: { barrages: Barrage[] }): JSX.Element 
     const timer = window.setInterval(() => {
       if (pendingRef.current.length === 0) return;
       setActive((current) => {
-        if (current.length >= MAX_ON_SCREEN) return current;
+        if (current.length >= BARRAGE_MOTION.maxOnScreen) return current;
         const now = performance.now();
         const track = trackAvailableAtRef.current.findIndex((availableAt) => availableAt <= now);
         if (track < 0) return current;
 
         const barrage = pendingRef.current.shift();
         if (!barrage) return current;
-        const width = estimatedWidth(barrage);
+        const width = estimatedBarrageWidth(barrage);
         const streamWidth = streamRef.current?.clientWidth ?? 1200;
-        const duration = Math.max(2.8, Math.min(5.5, (streamWidth + width) / PIXELS_PER_SECOND));
-        trackAvailableAtRef.current[track] = now + ((width + SAFE_GAP_PX) / PIXELS_PER_SECOND) * 1000;
+        const duration = barrageDurationSeconds(streamWidth, width);
+        trackAvailableAtRef.current[track] = now + trackReleaseDelayMs(streamWidth, width);
         return [...current, { barrage, track, duration, streamWidth }];
       });
-    }, DISPATCH_INTERVAL_MS);
+    }, BARRAGE_MOTION.dispatchIntervalMs);
     return () => window.clearInterval(timer);
   }, [reducedMotion]);
 
   const staticItems = visible.slice(-3);
 
   return (
-    <section className="barrage-lane" aria-label="现场弹幕" aria-live="polite">
+    <section className="barrage-lane" aria-label={t('barrage.aria')} aria-live="polite">
       <div className="barrage-lane__label">
         <span />
-        现场声音
+        {t('barrage.label')}
       </div>
       <div ref={streamRef} className={`barrage-stream ${reducedMotion ? 'barrage-stream--static' : ''}`}>
         {reducedMotion
@@ -119,7 +116,7 @@ export function BarrageLane({ barrages }: { barrages: Barrage[] }): JSX.Element 
                 <BarrageContent barrage={barrage} />
               </div>
             ))}
-        {visible.length === 0 && <span className="barrage-empty">等待第一条现场弹幕</span>}
+        {visible.length === 0 && <span className="barrage-empty">{t('barrage.empty')}</span>}
       </div>
     </section>
   );

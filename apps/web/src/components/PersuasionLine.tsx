@@ -1,5 +1,7 @@
 import { motion, useReducedMotion } from 'motion/react';
 import microphoneBattle from '../assets/pk-microphones.png';
+import { useI18n } from '../i18n/I18nProvider';
+import type { Translator } from '../i18n/I18nProvider';
 import type { Counts } from '../types';
 
 interface PersuasionLineProps {
@@ -9,12 +11,12 @@ interface PersuasionLineProps {
   className?: string;
 }
 
-function sideMood(share: number): string {
-  if (share > 0.58) return '明显领先';
-  if (share > 0.52) return '微弱领先';
-  if (share >= 0.48) return '势均力敌';
-  if (share >= 0.42) return '紧紧追赶';
-  return '等待反击';
+function sideMood(share: number, t: Translator): string {
+  if (share > 0.58) return t('persuasion.mood.strongLead');
+  if (share > 0.52) return t('persuasion.mood.slightLead');
+  if (share >= 0.48) return t('persuasion.mood.even');
+  if (share >= 0.42) return t('persuasion.mood.chasing');
+  return t('persuasion.mood.comeback');
 }
 
 export function PersuasionLine({
@@ -23,6 +25,7 @@ export function PersuasionLine({
   compact = false,
   className = '',
 }: PersuasionLineProps): JSX.Element {
+  const { stanceLabel, t } = useI18n();
   const reduceMotion = useReducedMotion();
   const total = counts.affirmative + counts.negative;
   const affirmativeShare = total ? counts.affirmative / total : 0.5;
@@ -32,31 +35,31 @@ export function PersuasionLine({
   const battleTransition = reduceMotion
     ? { duration: 0 }
     : { type: 'spring' as const, stiffness: 115, damping: 22, mass: 0.8 };
-  const leftValue = hideNumbers ? sideMood(affirmativeShare) : `${Math.round(affirmativeShare * 100)}%`;
+  const leftValue = hideNumbers ? sideMood(affirmativeShare, t) : `${Math.round(affirmativeShare * 100)}%`;
   const rightValue = hideNumbers
-    ? sideMood(1 - affirmativeShare)
+    ? sideMood(1 - affirmativeShare, t)
     : `${Math.round((1 - affirmativeShare) * 100)}%`;
 
   return (
     <section
       className={`persuasion ${compact ? 'persuasion--compact' : ''} ${className}`}
       style={{ '--persuasion-split': split } as React.CSSProperties}
-      aria-label={`说服力拉扯线，正方${counts.affirmative}人，反方${counts.negative}人`}
+      aria-label={t('persuasion.aria', { affirmative: counts.affirmative, negative: counts.negative })}
     >
       <div className="persuasion-head">
         <div className="persuasion-side persuasion-side--affirmative">
-          <span>正方</span>
+          <span>{stanceLabel('affirmative')}</span>
           <strong>{leftValue}</strong>
-          {!hideNumbers && <small>{counts.affirmative} 人</small>}
+          {!hideNumbers && <small>{t(counts.affirmative === 1 ? 'common.person.one' : 'common.person.other', { count: counts.affirmative })}</small>}
         </div>
         <div className="persuasion-title">
-          <span>说服力</span>
-          <small>每一次改票，都让中线移动</small>
+          <span>{t('persuasion.title')}</span>
+          <small>{t('persuasion.live')}</small>
         </div>
         <div className="persuasion-side persuasion-side--negative">
-          <span>反方</span>
+          <span>{stanceLabel('negative')}</span>
           <strong>{rightValue}</strong>
-          {!hideNumbers && <small>{counts.negative} 人</small>}
+          {!hideNumbers && <small>{t(counts.negative === 1 ? 'common.person.one' : 'common.person.other', { count: counts.negative })}</small>}
         </div>
       </div>
       <div className="tug-track pk-track" aria-hidden="true">
@@ -83,9 +86,9 @@ export function PersuasionLine({
         </motion.span>
       </div>
       <div className="tug-axis" aria-hidden="true">
-        <span>支持命题</span>
-        <i>观点正在移动</i>
-        <span>反对命题</span>
+        <span>{stanceLabel('affirmative')}</span>
+        <i>{t('persuasion.moving')}</i>
+        <span>{stanceLabel('negative')}</span>
       </div>
     </section>
   );

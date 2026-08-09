@@ -1,61 +1,65 @@
 import supportQr from '../assets/support-wechat-qr.png';
+import { LanguageSwitch } from '../components/LanguageSwitch';
 import { LogoMark } from '../components/StageChrome';
+import { useI18n } from '../i18n/I18nProvider';
 import { appHref } from '../lib/navigation';
 
 const collaborationEmail = '986486700@qq.com';
 
 export function SupportPage(): JSX.Element {
+  const { t } = useI18n();
+  const collaborationHref = `mailto:${collaborationEmail}?subject=${encodeURIComponent(t('support.mailSubject'))}`;
+
   return (
     <div className="support-app">
-      <a className="home-skip-link" href="#support-main">跳到主要内容</a>
+      <a className="home-skip-link" href="#support-main">{t('support.skip')}</a>
 
       <header className="support-header">
-        <a className="home-brand" href={appHref('/')} aria-label="返回观点擂台首页">
+        <a className="home-brand" href={appHref('/')} aria-label={t('brand.homeAria')}>
           <LogoMark />
           <span>
-            <strong>观点擂台</strong>
+            <strong>{t('brand.name')}</strong>
             <small>SUPPORT THE ARENA</small>
           </span>
         </a>
 
-        <nav className="support-nav" aria-label="赞助页导航">
-          <a href={appHref('/')}>回到首页</a>
-          <a href={appHref('/about')}>这个系统</a>
-          <a className="support-nav-cta" href={`mailto:${collaborationEmail}?subject=${encodeURIComponent('观点擂台合作')}`}>
-            聊聊合作
+        <nav className="support-nav" aria-label={t('support.navAria')}>
+          <a href={appHref('/')}>{t('support.backHome')}</a>
+          <a href={appHref('/about')}>{t('nav.about')}</a>
+          <a className="support-nav-cta" href={collaborationHref}>
+            {t('support.collaborate')}
             <span aria-hidden="true">↗</span>
           </a>
+          <LanguageSwitch />
         </nav>
       </header>
 
       <main id="support-main">
         <section className="support-hero" aria-labelledby="support-title">
           <div className="support-copy">
-            <p className="support-kicker"><span aria-hidden="true" />这个网站，是我们一行一行做出来的</p>
+            <p className="support-kicker"><span aria-hidden="true" />{t('support.kicker')}</p>
             <h1 id="support-title">
-              如果你喜欢这个网站，
-              <em>可以请我们喝杯咖啡。</em>
+              {t('support.titleFirst')}
+              <em>{t('support.titleSecond')}</em>
             </h1>
-            <p className="support-intro">
-              页面要调，文案要改，模型 token 也会慢慢用完。要是你看完觉得“这东西挺有意思”，可以扫右边的码。金额随意。
-            </p>
+            <p className="support-intro">{t('support.intro')}</p>
 
-            <div className="support-token-pitch" aria-label="从一个 token 到一亿 token 的捐赠说明">
+            <div className="support-token-pitch" aria-label={t('support.scaleAria')}>
               <div className="support-token-pitch-value">
-                <span>从</span>
-                <strong>1 token</strong>
-                <small>心意我们收到了</small>
+                <span>{t('support.from')}</span>
+                <strong>{t('support.smallGesture')}</strong>
+                <small>{t('support.smallGestureNote')}</small>
               </div>
               <div className="support-token-pitch-arrow" aria-hidden="true">
                 <i />
                 <span>→</span>
               </div>
               <div className="support-token-pitch-value support-token-pitch-value--end">
-                <span>到</span>
-                <strong>1 亿 token</strong>
-                <small>RMB 30 块</small>
+                <span>{t('support.to')}</span>
+                <strong>{t('support.coffee')}</strong>
+                <small>{t('support.coffeeNote')}</small>
               </div>
-              <p>大约 1 亿 token，RMB 30 块，相当于一杯咖啡的价格。</p>
+              <p>{t('support.useSummary')}</p>
             </div>
           </div>
 
@@ -63,33 +67,33 @@ export function SupportPage(): JSX.Element {
             <div className="support-donation-heading">
               <div>
                 <p>WECHAT SUPPORT</p>
-                <h2 id="donation-title">扫这个码就行</h2>
+                <h2 id="donation-title">{t('support.scanTitle')}</h2>
               </div>
-              <span>金额随你</span>
+              <span>{t('support.amount')}</span>
             </div>
 
             <div className="support-qr-stage">
               <span className="support-qr-corner support-qr-corner--one" aria-hidden="true" />
               <span className="support-qr-corner support-qr-corner--two" aria-hidden="true" />
-              <img src={supportQr} alt="微信收款二维码" />
+              <img src={supportQr} alt={t('about.supportQrAlt')} />
             </div>
 
-            <p className="support-scan-copy">微信扫码，金额你来填。</p>
-            <p className="support-safety">付款前记得核对收款人和金额。这个页面不会留下你的支付信息。</p>
+            <p className="support-scan-copy">{t('support.scanCopy')}</p>
+            <p className="support-safety">{t('about.supportSafety')}</p>
           </aside>
         </section>
 
-        <section className="support-token-story" aria-labelledby="token-story-title">
+        <section className="support-token-story" aria-labelledby="support-story-title">
           <div className="support-token-heading">
             <p>WHERE IT GOES</p>
-            <h2 id="token-story-title">30 块不算多，但够我们往前做一截。</h2>
+            <h2 id="support-story-title">{t('support.storyTitle')}</h2>
           </div>
 
           <div className="support-token-scale">
             <div className="support-token-mark support-token-mark--start">
-              <span>1</span>
-              <strong>token</strong>
-              <p>你愿意支持，我们已经很开心。</p>
+              <span>{t('support.maintain')}</span>
+              <strong>{t('support.maintainTitle')}</strong>
+              <p>{t('support.maintainBody')}</p>
             </div>
             <div className="support-token-track" aria-hidden="true">
               <i />
@@ -97,23 +101,23 @@ export function SupportPage(): JSX.Element {
               <i />
             </div>
             <div className="support-token-mark support-token-mark--end">
-              <span>1 亿</span>
-              <strong>token · RMB 30 块</strong>
-              <p>相当于一杯咖啡的价格。</p>
+              <span>{t('support.improve')}</span>
+              <strong>{t('support.improveTitle')}</strong>
+              <p>{t('support.improveBody')}</p>
             </div>
           </div>
 
-          <p className="support-token-note">这不是网站报价。真想一起做个网站，直接来聊。</p>
+          <p className="support-token-note">{t('support.voluntary')}</p>
         </section>
 
         <section className="support-collaboration" aria-labelledby="collaboration-title">
           <div>
             <p>HAVE A PROJECT?</p>
-            <h2 id="collaboration-title">有项目，也可以直接找我们。</h2>
+            <h2 id="collaboration-title">{t('support.projectTitle')}</h2>
           </div>
-          <p>网站或活动现场，都可以聊。先说你想做什么，我们再一起看看怎么做。</p>
-          <a href={`mailto:${collaborationEmail}?subject=${encodeURIComponent('观点擂台合作')}`}>
-            聊聊合作
+          <p>{t('support.projectBody')}</p>
+          <a href={collaborationHref}>
+            {t('support.collaborate')}
             <span>{collaborationEmail}</span>
             <i aria-hidden="true">↗</i>
           </a>
@@ -123,9 +127,9 @@ export function SupportPage(): JSX.Element {
       <footer className="support-footer">
         <a className="home-brand home-brand--footer" href={appHref('/')}>
           <LogoMark />
-          <strong>观点擂台</strong>
+          <strong>{t('brand.name')}</strong>
         </a>
-        <p>谢谢。真的。</p>
+        <p>{t('support.thanks')}</p>
         <span>SUPPORT INDEPENDENT MAKING</span>
       </footer>
     </div>

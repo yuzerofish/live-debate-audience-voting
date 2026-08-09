@@ -22,6 +22,16 @@
 
 系统包含七个固定阶段：待开场、正式开场、初始站队、观点交锋、最后站队、结果揭晓和活动结束。最后站队开始后有 10 秒倒计时，结果会根据立场变化和最终票数生成。
 
+## 界面预览
+
+中文：
+
+![观点擂台中文首页](artifacts/visual-review/i18n/home-zh-CN-1600x900.png)
+
+English:
+
+![Opinion Arena English home](artifacts/visual-review/i18n/home-en-1600x900.png)
+
 ## 主要功能
 
 - 实时观众投票与立场变化统计
@@ -75,13 +85,13 @@ npm run build
 
 ## 支持这个项目
 
-页面要调，文案要改，模型 token 也会慢慢用完。要是你觉得这个项目有意思，可以用微信扫下面的码。金额随意。
+如果你喜欢这个项目，可以用微信扫码支持我们继续维护和完善。金额随意。
 
 <p align="center">
   <img src="apps/web/src/assets/support-wechat-qr.png" width="300" alt="微信支持二维码" />
 </p>
 
-大约 1 亿 token，RMB 30 块，相当于一杯咖啡的价格。
+支持完全自愿；不支持也可以继续免费使用和改造开源代码。
 
 ## 合作
 

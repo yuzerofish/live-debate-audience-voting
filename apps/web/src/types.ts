@@ -95,19 +95,3 @@ export interface LiveActions {
   finalize: () => Promise<void>;
   closeEvent: () => Promise<void>;
 }
-
-export const stageLabels: Record<Stage, string> = {
-  lobby: '待开场',
-  opening: '正式开场',
-  initial: '初始站队',
-  debate: '观点交锋',
-  ending: '最后站队',
-  result: '结果揭晓',
-  closed: '活动结束',
-};
-
-export const stanceLabels: Record<Stance, string> = {
-  affirmative: '正方',
-  negative: '反方',
-  undecided: '尚未站队',
-};

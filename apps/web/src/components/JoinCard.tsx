@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
+import { useI18n } from '../i18n/I18nProvider';
 import { appHref } from '../lib/navigation';
 
 interface JoinCardProps {
@@ -7,13 +8,13 @@ interface JoinCardProps {
 }
 
 export function JoinCard({ joinCode }: JoinCardProps): JSX.Element {
+  const { t } = useI18n();
   const [image, setImage] = useState<string>('');
 
   useEffect(() => {
     const targetUrl = new URL(appHref('/audience'), window.location.origin);
     targetUrl.searchParams.set('join', joinCode);
-    const target = targetUrl.toString();
-    void QRCode.toDataURL(target, {
+    void QRCode.toDataURL(targetUrl.toString(), {
       width: 320,
       margin: 2,
       errorCorrectionLevel: 'M',
@@ -23,14 +24,14 @@ export function JoinCard({ joinCode }: JoinCardProps): JSX.Element {
 
   return (
     <aside className="join-card">
-      <span className="join-card__eyebrow">观众入口</span>
+      <span className="join-card__eyebrow">{t('join.eyebrow')}</span>
       <div className="join-card__qr">
-        {image ? <img src={image} alt="扫码进入观众端" /> : <span className="qr-loading">生成中</span>}
+        {image ? <img src={image} alt={t('join.qrAlt')} /> : <span className="qr-loading">{t('join.loading')}</span>}
       </div>
-      <strong>扫码站队</strong>
-      <p>无需注册，打开即进入当前场</p>
+      <strong>{t('join.title')}</strong>
+      <p>{t('join.body')}</p>
       <div className="join-code">
-        <span>入场码</span>
+        <span>{t('join.code')}</span>
         <b>{joinCode}</b>
       </div>
     </aside>

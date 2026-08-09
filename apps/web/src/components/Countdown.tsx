@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useI18n } from '../i18n/I18nProvider';
 
 export function useCountdown(endsAt: string | null): number {
   const calculate = () => {
@@ -17,13 +18,14 @@ export function useCountdown(endsAt: string | null): number {
   return seconds;
 }
 
-export function Countdown({ endsAt, label = '锁票倒计时' }: { endsAt: string | null; label?: string }): JSX.Element {
+export function Countdown({ endsAt, label }: { endsAt: string | null; label?: string }): JSX.Element {
+  const { t } = useI18n();
   const seconds = useCountdown(endsAt);
   return (
     <div className="countdown" role="timer" aria-live="polite">
-      <span>{label}</span>
+      <span>{label ?? t('countdown.default')}</span>
       <strong>{String(seconds).padStart(2, '0')}</strong>
-      <small>秒</small>
+      <small>{t('common.second')}</small>
     </div>
   );
 }
