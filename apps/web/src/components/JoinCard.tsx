@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
+import { appHref } from '../lib/navigation';
 
 interface JoinCardProps {
   joinCode: string;
@@ -9,7 +10,9 @@ export function JoinCard({ joinCode }: JoinCardProps): JSX.Element {
   const [image, setImage] = useState<string>('');
 
   useEffect(() => {
-    const target = `${window.location.origin}/audience?join=${encodeURIComponent(joinCode)}`;
+    const targetUrl = new URL(appHref('/audience'), window.location.origin);
+    targetUrl.searchParams.set('join', joinCode);
+    const target = targetUrl.toString();
     void QRCode.toDataURL(target, {
       width: 320,
       margin: 2,

@@ -1,5 +1,6 @@
 import microphoneBattle from '../assets/pk-microphones.png';
 import { LogoMark } from '../components/StageChrome';
+import { appHref } from '../lib/navigation';
 
 const storyBeats = [
   {
@@ -60,7 +61,7 @@ export function HomePage(): JSX.Element {
       <a className="home-skip-link" href="#home-main">跳到主要内容</a>
 
       <header className="home-header">
-        <a className="home-brand" href="/" aria-label="观点擂台首页">
+        <a className="home-brand" href={appHref('/')} aria-label="观点擂台首页">
           <LogoMark />
           <span>
             <strong>观点擂台</strong>
@@ -71,8 +72,8 @@ export function HomePage(): JSX.Element {
         <nav className="home-nav" aria-label="官网导航">
           <a href="#soul">为什么辩论</a>
           <a href="#entrances">现场入口</a>
-          <a href="/about">关于系统</a>
-          <a className="home-nav-cta" href="/audience">
+          <a href={appHref('/about')}>关于系统</a>
+          <a className="home-nav-cta" href={appHref('/audience')}>
             进入现场
             <span aria-hidden="true">↗</span>
           </a>
@@ -94,11 +95,11 @@ export function HomePage(): JSX.Element {
               一场好的辩论，不把人推回各自的答案。它让人听见理由，在犹豫里重新站队，也允许一句话改变原来的自己。
             </p>
             <div className="home-hero-actions">
-              <a className="home-button home-button--primary" href="/audience">
+              <a className="home-button home-button--primary" href={appHref('/audience')}>
                 进入观众席
                 <span aria-hidden="true">↗</span>
               </a>
-              <a className="home-button home-button--quiet" href="/screen">
+              <a className="home-button home-button--quiet" href={appHref('/screen')}>
                 打开现场大屏
               </a>
             </div>
@@ -152,7 +153,7 @@ export function HomePage(): JSX.Element {
 
           <div className="home-entry-grid">
             {entrances.map((entry) => (
-              <a className={`home-entry ${entry.className}`} href={entry.href} key={entry.href}>
+              <a className={`home-entry ${entry.className}`} href={appHref(entry.href)} key={entry.href}>
                 <span className="home-entry-eyebrow">{entry.eyebrow}</span>
                 <div>
                   <h3>{entry.title}</h3>
@@ -169,7 +170,7 @@ export function HomePage(): JSX.Element {
       </main>
 
       <footer className="home-footer">
-        <a className="home-brand home-brand--footer" href="/">
+        <a className="home-brand home-brand--footer" href={appHref('/')}>
           <LogoMark />
           <strong>观点擂台</strong>
         </a>

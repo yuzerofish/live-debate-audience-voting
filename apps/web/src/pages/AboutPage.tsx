@@ -1,4 +1,5 @@
 import { LogoMark } from '../components/StageChrome';
+import { appHref } from '../lib/navigation';
 
 const libraries = [
   { name: 'React', version: '18.3', role: '页面组件与交互状态', detail: '组织大屏、观众端与主持端三个界面。' },
@@ -30,11 +31,11 @@ export function AboutPage(): JSX.Element {
   return (
     <div className="about-app">
       <header className="about-topbar">
-        <a href="/screen" className="brand-lockup" aria-label="返回观点擂台">
+        <a href={appHref('/screen')} className="brand-lockup" aria-label="返回观点擂台">
           <LogoMark />
           <span><strong>观点擂台</strong><small>关于本系统</small></span>
         </a>
-        <nav><a href="/screen">现场大屏</a><a href="/audience">观众入口</a><a href="/host">主持控制台</a></nav>
+        <nav><a href={appHref('/screen')}>现场大屏</a><a href={appHref('/audience')}>观众入口</a><a href={appHref('/host')}>主持控制台</a></nav>
       </header>
       <main className="about-main">
         <section className="about-hero">

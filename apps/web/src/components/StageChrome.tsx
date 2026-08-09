@@ -1,5 +1,6 @@
 import type { ConnectionMode, Stage } from '../types';
 import { stageLabels } from '../types';
+import { appHref } from '../lib/navigation';
 
 interface StageChromeProps {
   stage: Stage;
@@ -13,7 +14,7 @@ interface StageChromeProps {
 export function LogoMark(): JSX.Element {
   return (
     <span className="logo-mark" aria-hidden="true">
-      <img src="/brand/guandian-arena-mark.png" alt="" />
+      <img src={`${import.meta.env.BASE_URL}brand/guandian-arena-mark.png`} alt="" />
     </span>
   );
 }
@@ -39,7 +40,7 @@ export function StageChrome({
   return (
     <div className={`stage-shell ${className}`}>
       <header className="topbar">
-        <a className="brand-lockup" href="/screen" aria-label="观点擂台大屏">
+        <a className="brand-lockup" href={appHref('/screen')} aria-label="观点擂台大屏">
           <LogoMark />
           <span>
             <strong>观点擂台</strong>
@@ -47,7 +48,7 @@ export function StageChrome({
           </span>
         </a>
         <div className="topbar-meta">
-          <a className="about-link" href="/about">关于</a>
+          <a className="about-link" href={appHref('/about')}>关于</a>
           <span className="venue-label">{venue}</span>
           <span className={`stage-pill stage-pill--${stage}`}>{stageLabels[stage]}</span>
           <ConnectionPill mode={connection} />
