@@ -72,6 +72,12 @@ function hostHeaders(extra: HeadersInit = {}): Headers {
   return headers;
 }
 
+function jsonHeaders(extra: HeadersInit = {}): Headers {
+  const headers = new Headers(extra);
+  headers.set('content-type', 'application/json');
+  return headers;
+}
+
 async function payload(response: Response): Promise<Record<string, any>> {
   return await response.json() as Record<string, any>;
 }
@@ -99,30 +105,108 @@ describe('DebateArena Durable Object', () => {
     expect((await payload(current)).snapshot.event).toMatchObject({ id: 'demo', stage: 'debate' });
   });
 
-  it('requires both the trusted marker and service secret on every host route', async () => {
+  it('keeps health, audience reads, stance and barrage public', async () => {
     const arena = new DebateArena(state(new MemoryStorage()), env());
-    const url = 'https://worker/debate-arena/api/host/events';
+    const health = await arena.fetch(new Request('https://worker/debate-arena/health'));
+    expect(health.status).toBe(200);
 
-    const missing = await arena.fetch(new Request(url));
-    expect(missing.status).toBe(401);
-    expect((await payload(missing)).error.code).toBe('HOST_UNAUTHORIZED');
-
-    const markerOnly = await arena.fetch(new Request(url, {
-      headers: { 'x-debate-host-authorized': '1' },
+    const current = await arena.fetch(new Request('https://worker/debate-arena/api/events/current', {
+      headers: { 'x-device-token': 'public-audience' },
     }));
-    expect(markerOnly.status).toBe(401);
+    expect(current.status).toBe(200);
+    const eventId = (await payload(current)).snapshot.event.id as string;
 
-    const wrongSecret = await arena.fetch(new Request(url, {
-      headers: {
+    const view = await arena.fetch(new Request('https://worker/debate-arena/api/events/current/view'));
+    expect(view.status).toBe(200);
+
+    const stance = await arena.fetch(new Request(`https://worker/api/events/${eventId}/stance`, {
+      method: 'POST',
+      headers: jsonHeaders({ 'x-device-token': 'public-audience' }),
+      body: JSON.stringify({ target: 'negative', idempotencyKey: 'public-vote-0001' }),
+    }));
+    expect(stance.status).toBe(200);
+
+    const barrage = await arena.fetch(new Request(`https://worker/api/events/${eventId}/barrages`, {
+      method: 'POST',
+      headers: jsonHeaders({ 'x-device-token': 'public-audience' }),
+      body: JSON.stringify({ content: '公开弹幕', clientMessageId: 'public-barrage-0001' }),
+    }));
+    expect(barrage.status).toBe(200);
+  });
+
+  it('requires both trusted proxy headers for host reads and representative host writes', async () => {
+    const protectedRequests = [
+      () => new Request('https://worker/debate-arena/api/host/events'),
+      () => new Request('https://worker/api/host/events', {
+        method: 'POST',
+        headers: jsonHeaders(),
+        body: JSON.stringify({ title: '未授权活动', topic: '不能创建' }),
+      }),
+      () => new Request('https://worker/api/host/events/demo/activate', { method: 'POST' }),
+      () => new Request('https://worker/api/events/demo/stage', {
+        method: 'PATCH',
+        headers: jsonHeaders(),
+        body: JSON.stringify({ stage: 'debate', expectedVersion: 1 }),
+      }),
+      () => new Request('https://worker/api/events/demo/barrages/unknown', { method: 'DELETE' }),
+      () => new Request('https://worker/api/events/demo/ending/start', { method: 'POST' }),
+    ];
+    const forgedHeaders: HeadersInit[] = [
+      {},
+      { 'x-debate-host-authorized': '1' },
+      { 'x-debate-internal-auth': SECRET },
+      { 'x-host-key': 'demo-host' },
+      {
         'x-debate-host-authorized': '1',
         'x-debate-internal-auth': 'wrong-token-that-is-still-long-enough-123456',
       },
-    }));
-    expect(wrongSecret.status).toBe(401);
+    ];
 
-    const authorized = await arena.fetch(new Request(url, { headers: hostHeaders() }));
-    expect(authorized.status).toBe(200);
-    expect((await payload(authorized)).currentEventId).toBe('demo');
+    for (const makeRequest of protectedRequests) {
+      for (const forged of forgedHeaders) {
+        const arena = new DebateArena(state(new MemoryStorage()), env());
+        const request = makeRequest();
+        for (const [name, value] of new Headers(forged)) request.headers.set(name, value);
+        const response = await arena.fetch(request);
+        expect(response.status, `${request.method} ${request.url} with ${JSON.stringify(forged)}`).toBe(401);
+        expect((await payload(response)).error.code).toBe('HOST_UNAUTHORIZED');
+      }
+    }
+  });
+
+  it('accepts host reads and representative writes only when both proxy headers are correct', async () => {
+    const arena = new DebateArena(state(new MemoryStorage()), env());
+    const listed = await arena.fetch(new Request('https://worker/api/host/events', { headers: hostHeaders() }));
+    expect(listed.status).toBe(200);
+
+    const created = await arena.fetch(new Request('https://worker/api/host/events', {
+      method: 'POST',
+      headers: hostHeaders({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ title: '双头授权活动', topic: '授权是否有效？' }),
+    }));
+    expect(created.status).toBe(201);
+    const eventId = (await payload(created)).snapshot.event.id as string;
+
+    const activated = await arena.fetch(new Request(`https://worker/api/host/events/${eventId}/activate`, {
+      method: 'POST', headers: hostHeaders(),
+    }));
+    expect(activated.status).toBe(200);
+
+    const current = await arena.fetch(new Request(`https://worker/api/host/events/${eventId}`, {
+      headers: hostHeaders(),
+    }));
+    const version = (await payload(current)).snapshot.version as number;
+    const advanced = await arena.fetch(new Request(`https://worker/api/events/${eventId}/stage`, {
+      method: 'PATCH',
+      headers: hostHeaders({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ stage: 'debate', expectedVersion: version }),
+    }));
+    expect(advanced.status).toBe(200);
+
+    const ending = await arena.fetch(new Request(`https://worker/api/events/${eventId}/ending/start`, {
+      method: 'POST', headers: hostHeaders(),
+    }));
+    expect(ending.status).toBe(200);
   });
 
   it('persists audience stance and barrage across Durable Object wakes', async () => {
