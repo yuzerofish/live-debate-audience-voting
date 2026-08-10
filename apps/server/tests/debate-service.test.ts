@@ -97,6 +97,38 @@ describe('DebateService', () => {
     ).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT', statusCode: 409 });
   });
 
+  it('立场幂等记录达上限后先重放已有键，新键只淘汰最旧记录', async () => {
+    const repository = new InMemoryEventRepository();
+    await repository.add(createSeedEvent(clock));
+    const limited = new DebateService(repository, {
+      clock,
+      stanceIdempotencyLimit: 2,
+    });
+    try {
+      const joined = await limited.join('demo', 'stance-idempotency-device');
+      await limited.startOpening('demo');
+      await limited.openInitialVoting('demo');
+      const oldest = await limited.setStance('demo', joined.token, 'affirmative', 'stance-oldest');
+      await limited.setStance('demo', joined.token, 'affirmative', 'stance-kept');
+
+      const replay = await limited.setStance('demo', joined.token, 'affirmative', 'stance-oldest');
+      expect(replay.vote).toEqual(oldest.vote);
+      const versionAtLimit = replay.snapshot.event.version;
+
+      const newest = await limited.setStance('demo', joined.token, 'affirmative', 'stance-newest');
+      expect(newest.snapshot.event.version).toBe(versionAtLimit + 1);
+      expect(await repository.withEvent('demo', (event) => [...event.idempotency.keys()])).toEqual([
+        `${joined.participant.id}:stance-kept`,
+        `${joined.participant.id}:stance-newest`,
+      ]);
+      await expect(
+        limited.setStance('demo', joined.token, 'negative', 'stance-kept'),
+      ).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT', statusCode: 409 });
+    } finally {
+      limited.close();
+    }
+  });
+
   it('手动开始与结束轮次，保存本轮人数与净转化变化', async () => {
     const a = await join('device-round-a');
     const n = await join('device-round-n');
@@ -157,6 +189,40 @@ describe('DebateService', () => {
       code: 'PARTICIPANT_MUTED',
       statusCode: 403,
     });
+  });
+
+  it('限制参与者总量并只保留最近的弹幕历史', async () => {
+    const repository = new InMemoryEventRepository();
+    await repository.add(createSeedEvent(clock));
+    const limited = new DebateService(repository, {
+      barrageHistoryLimit: 2,
+      barrageLimit: 10,
+      clock,
+      participantLimit: 2,
+    });
+    try {
+      const first = await limited.join('demo', 'capacity-device-1');
+      await limited.join('demo', 'capacity-device-2');
+      await expect(limited.join('demo', 'capacity-device-3')).rejects.toMatchObject({
+        code: 'EVENT_CAPACITY_REACHED',
+        statusCode: 429,
+      });
+      await expect(limited.join('demo', first.token)).resolves.toMatchObject({ token: first.token });
+
+      await limited.startOpening('demo');
+      await limited.openInitialVoting('demo');
+      await limited.lockInitialVoting('demo');
+
+      await limited.sendBarrage('demo', first.token, '第一条', 'capacity-barrage-0001');
+      await limited.sendBarrage('demo', first.token, '第二条', 'capacity-barrage-0002');
+      await limited.sendBarrage('demo', first.token, '第三条', 'capacity-barrage-0003');
+      expect((await limited.getSnapshot('demo')).barrages.map((item) => item.content)).toEqual([
+        '第二条',
+        '第三条',
+      ]);
+    } finally {
+      limited.close();
+    }
   });
 
   it('结束倒计期内可撤销且可继续改票，到期后以净转化锁定正式结果', async () => {

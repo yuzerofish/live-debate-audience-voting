@@ -29,10 +29,12 @@ const STANCE_KEY = 'live-debate-current-stance';
 const API_ERROR_KEYS: Partial<Record<string, MessageKey>> = {
   HOST_UNAUTHORIZED: 'error.hostUnauthorized',
   EVENT_NOT_FOUND: 'error.eventNotFound',
+  EVENT_NOT_CURRENT: 'error.eventVersionConflict',
   ACTIVITY_SWITCH_LOCKED: 'error.activitySwitchLocked',
   EVENT_VERSION_CONFLICT: 'error.eventVersionConflict',
   BARRAGE_SENSITIVE: 'error.barrageSensitive',
   INVALID_BARRAGE: 'error.barrageInvalid',
+  BARRAGE_NOT_OPEN: 'error.barrageNotOpen',
   BARRAGE_CLOSED: 'error.barrageClosed',
   PARTICIPANT_MUTED: 'error.participantMuted',
   BARRAGE_RATE_LIMITED: 'error.barrageRateLimited',
@@ -196,6 +198,18 @@ export function useLiveEvent(role: ClientRole): {
       if (collection) acceptHostCollection(collection);
     } catch (error) {
       if (generation !== refreshGenerationRef.current) return;
+      const hostLoginUrl = import.meta.env.VITE_HOST_LOGIN_URL;
+      if (
+        role === 'host' &&
+        hostLoginUrl &&
+        error instanceof ApiError &&
+        error.code === 'HOST_UNAUTHORIZED'
+      ) {
+        const login = new URL(hostLoginUrl, window.location.origin);
+        login.searchParams.set('redirectTo', `${window.location.pathname}${window.location.search}`);
+        window.location.assign(login);
+        return;
+      }
       setConnection('offline');
       if (role === 'host') setNotice(errorMessage(error));
     }
@@ -277,12 +291,13 @@ export function useLiveEvent(role: ClientRole): {
           snapshotRef.current = before;
           setSnapshot(before);
         }
+        if (error instanceof ApiError && error.code === 'EVENT_NOT_CURRENT') void refresh();
         if (isConnectionError(error)) setConnection('offline');
         setNotice(errorMessage(error));
         return false;
       }
     },
-    [accept, errorMessage, isCurrentOperation],
+    [accept, errorMessage, isCurrentOperation, refresh],
   );
 
   const synchronizeConfiguration = useCallback(
@@ -451,6 +466,7 @@ export function useLiveEvent(role: ClientRole): {
           return true;
         } catch (error) {
           if (!isCurrentOperation(current.event.id, activityEpoch)) return false;
+          if (error instanceof ApiError && error.code === 'EVENT_NOT_CURRENT') void refresh();
           if (isConnectionError(error)) setConnection('offline');
           setNotice(errorMessage(error));
           return false;
@@ -559,7 +575,7 @@ export function useLiveEvent(role: ClientRole): {
           t('notice.eventClosed'),
         ),
     }),
-    [accept, acceptAuthoritative, acceptHostCollection, currentEventId, errorMessage, isCurrentOperation, mutate, role, stanceLabel, synchronizeConfiguration, t],
+    [accept, acceptAuthoritative, acceptHostCollection, currentEventId, errorMessage, isCurrentOperation, mutate, refresh, role, stanceLabel, synchronizeConfiguration, t],
   );
 
   return { snapshot, connection, notice, hostEvents, currentEventId, activityPending, hasAuthoritativeSnapshot, hostEmpty, actions };

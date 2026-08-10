@@ -52,7 +52,11 @@ export interface DebateServiceOptions {
   barrageLimit?: number;
   barrageIdempotencyTtlMs?: number;
   barrageIdempotencyLimit?: number;
+  stanceIdempotencyLimit?: number;
+  barrageHistoryLimit?: number;
+  participantLimit?: number;
   sensitiveWords?: string[];
+  presenceGraceMs?: number;
   clock?: ServiceClock;
 }
 
@@ -147,7 +151,11 @@ export class DebateService {
   private readonly barrageLimit: number;
   private readonly barrageIdempotencyTtlMs: number;
   private readonly barrageIdempotencyLimit: number;
+  private readonly stanceIdempotencyLimit: number;
+  private readonly barrageHistoryLimit: number;
+  private readonly participantLimit: number;
   private readonly sensitiveWords: string[];
+  private readonly presenceGraceMs: number;
   private readonly clock: ServiceClock;
   private readonly listeners = new Set<(notice: MutationNotice) => void>();
   private readonly endingTimers = new Map<string, NodeJS.Timeout>();
@@ -162,14 +170,30 @@ export class DebateService {
     this.barrageLimit = options.barrageLimit ?? 3;
     this.barrageIdempotencyTtlMs = options.barrageIdempotencyTtlMs ?? 24 * 60 * 60 * 1_000;
     this.barrageIdempotencyLimit = options.barrageIdempotencyLimit ?? 2_000;
+    this.stanceIdempotencyLimit = options.stanceIdempotencyLimit ?? 2_000;
+    this.barrageHistoryLimit = options.barrageHistoryLimit ?? 1_000;
+    this.participantLimit = options.participantLimit ?? 1_000;
+    this.presenceGraceMs = options.presenceGraceMs ?? 0;
     if (!Number.isInteger(this.barrageLimit) || this.barrageLimit < 1) {
       throw new Error('barrageLimit must be a positive integer');
     }
     if (!Number.isInteger(this.barrageIdempotencyLimit) || this.barrageIdempotencyLimit < 1) {
       throw new Error('barrageIdempotencyLimit must be a positive integer');
     }
+    if (!Number.isInteger(this.stanceIdempotencyLimit) || this.stanceIdempotencyLimit < 1) {
+      throw new Error('stanceIdempotencyLimit must be a positive integer');
+    }
+    if (!Number.isInteger(this.barrageHistoryLimit) || this.barrageHistoryLimit < 1) {
+      throw new Error('barrageHistoryLimit must be a positive integer');
+    }
+    if (!Number.isInteger(this.participantLimit) || this.participantLimit < 1) {
+      throw new Error('participantLimit must be a positive integer');
+    }
     if (!Number.isFinite(this.barrageIdempotencyTtlMs) || this.barrageIdempotencyTtlMs < 1) {
       throw new Error('barrageIdempotencyTtlMs must be positive');
+    }
+    if (!Number.isFinite(this.presenceGraceMs) || this.presenceGraceMs < 0) {
+      throw new Error('presenceGraceMs must be non-negative');
     }
     this.sensitiveWords = (options.sensitiveWords ?? DEFAULT_SENSITIVE_WORDS).map((word) => word.toLowerCase());
     this.clock = options.clock ?? systemClock;
@@ -264,6 +288,12 @@ export class DebateService {
       let participant = event.participantsByToken.get(token);
       let created = false;
       if (!participant) {
+        assertDomain(
+          event.participantsByToken.size < this.participantLimit,
+          'EVENT_CAPACITY_REACHED',
+          '本场活动参与人数已达上限',
+          429,
+        );
         created = true;
         participant = this.createParticipant(event, token);
       } else {
@@ -331,8 +361,15 @@ export class DebateService {
       const changed = previousStance !== targetStance;
       if (changed) {
         participant.currentStance = targetStance;
-        this.touch(event);
       }
+      let evicted = false;
+      while (event.idempotency.size >= this.stanceIdempotencyLimit) {
+        const oldestKey = event.idempotency.keys().next().value as string | undefined;
+        if (!oldestKey) break;
+        event.idempotency.delete(oldestKey);
+        evicted = true;
+      }
+      if (changed || evicted) this.touch(event);
       const vote: VoteResult = {
         participantId: participant.id,
         stance: targetStance,
@@ -552,6 +589,12 @@ export class DebateService {
       let participant = event.participantsByToken.get(token);
       let participantCreated = false;
       if (!participant) {
+        assertDomain(
+          event.participantsByToken.size < this.participantLimit,
+          'EVENT_CAPACITY_REACHED',
+          '本场活动参与人数已达上限',
+          429,
+        );
         participant = this.buildParticipant(event, token);
         participantCreated = true;
       }
@@ -849,6 +892,16 @@ export class DebateService {
     };
     participant.barrageTimestamps = [...recentTimestamps, nowMs];
     event.barrages.push(barrage);
+    if (event.barrages.length > this.barrageHistoryLimit) {
+      const removedIds = new Set(
+        event.barrages
+          .splice(0, event.barrages.length - this.barrageHistoryLimit)
+          .map((item) => item.id),
+      );
+      for (const [key, record] of event.barrageIdempotency) {
+        if (removedIds.has(record.barrageId)) event.barrageIdempotency.delete(key);
+      }
+    }
     while (event.barrageIdempotency.size >= this.barrageIdempotencyLimit) {
       const oldestKey = event.barrageIdempotency.keys().next().value as string | undefined;
       if (!oldestKey) break;
@@ -1007,8 +1060,8 @@ export class DebateService {
       createdAt: event.createdAt,
       updatedAt: event.updatedAt,
       participantCount: event.participantsByToken.size,
-      onlineCount: [...event.participantsByToken.values()].filter(
-        (participant) => participant.connectionIds.size > 0,
+      onlineCount: [...event.participantsByToken.values()].filter((participant) =>
+        this.isParticipantOnline(participant),
       ).length,
       isCurrent,
     };
@@ -1029,7 +1082,9 @@ export class DebateService {
       },
       counts: this.counts(event),
       conversion: this.conversion(event),
-      onlineCount: [...event.participantsByToken.values()].filter((participant) => participant.connectionIds.size > 0).length,
+      onlineCount: [...event.participantsByToken.values()].filter((participant) =>
+        this.isParticipantOnline(participant),
+      ).length,
       initialSnapshot: event.initialSnapshot
         ? {
             lockedAt: event.initialSnapshot.lockedAt,
@@ -1055,5 +1110,12 @@ export class DebateService {
           }
         : null,
     };
+  }
+
+  private isParticipantOnline(participant: ParticipantRecord): boolean {
+    if (participant.connectionIds.size > 0) return true;
+    if (this.presenceGraceMs === 0) return false;
+    const lastSeenAt = Date.parse(participant.lastSeenAt);
+    return Number.isFinite(lastSeenAt) && this.clock.now().getTime() - lastSeenAt <= this.presenceGraceMs;
   }
 }

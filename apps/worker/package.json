@@ -1,0 +1,21 @@
+{
+  "name": "@debate/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npx -y wrangler@4.120.0 dev --port 8787 --var DEBATE_SERVICE_TOKEN:local-only-debate-service-token-1234567890",
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "deploy": "npx -y wrangler@4.120.0 deploy",
+    "deploy:dry-run": "npx -y wrangler@4.120.0 deploy --dry-run",
+    "smoke:local": "node scripts/smoke.mjs http://127.0.0.1:8787/debate-arena/api",
+    "smoke:remote": "node scripts/smoke.mjs https://yusually.it.com/debate-arena/api"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8"
+  }
+}

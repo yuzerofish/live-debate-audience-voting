@@ -9,9 +9,10 @@ import type {
   Stage,
 } from '../types';
 
-const API_ROOT = import.meta.env.VITE_API_ROOT ?? '/api';
+const PUBLIC_BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
+const API_ROOT = import.meta.env.VITE_API_ROOT ?? `${PUBLIC_BASE}/api`;
 const DEVICE_KEY = 'live-debate-device-token';
-const HOST_KEY = import.meta.env.VITE_HOST_KEY ?? 'demo-host';
+const HOST_KEY = import.meta.env.VITE_HOST_KEY ?? (import.meta.env.DEV ? 'demo-host' : null);
 
 const CLIENT_STAGES: Stage[] = ['lobby', 'opening', 'initial', 'debate', 'ending', 'result', 'closed'];
 
@@ -97,10 +98,15 @@ async function request(
   headers.set('accept', 'application/json');
   headers.set('x-device-token', getDeviceToken());
   if (init.body) headers.set('content-type', 'application/json');
-  if (options.host) headers.set('x-host-key', HOST_KEY);
+  if (options.host && HOST_KEY) headers.set('x-host-key', HOST_KEY);
 
   try {
-    const response = await fetch(`${API_ROOT}${path}`, { ...init, headers, signal: controller.signal });
+    const response = await fetch(`${API_ROOT}${path}`, {
+      ...init,
+      credentials: 'same-origin',
+      headers,
+      signal: controller.signal,
+    });
     if (response.status === 204) return null;
     const text = await response.text();
     let payload: unknown = null;
