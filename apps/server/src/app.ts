@@ -15,8 +15,9 @@ export interface BuildServerOptions extends DebateServiceOptions {
 
 interface SocketContext {
   eventId: string;
-  token: string;
-  audience: PublicParticipant;
+  role: 'audience' | 'host' | 'screen';
+  token?: string;
+  audience?: PublicParticipant;
 }
 
 type Ack = (response: unknown) => void;
@@ -30,6 +31,21 @@ function stringValue(body: Record<string, unknown>, ...keys: string[]): string |
     if (typeof body[key] === 'string') return body[key];
   }
   return undefined;
+}
+
+function numberValue(body: Record<string, unknown>, ...keys: string[]): number | undefined {
+  for (const key of keys) {
+    if (typeof body[key] === 'number' && Number.isFinite(body[key])) return body[key];
+  }
+  return undefined;
+}
+
+function requiredInteger(body: Record<string, unknown>, ...keys: string[]): number {
+  const value = numberValue(body, ...keys);
+  if (value === undefined || !Number.isSafeInteger(value) || value < 1) {
+    throw new DomainError('INVALID_EXPECTED_VERSION', `字段 ${keys[0]} 必须为正整数`, 400);
+  }
+  return value;
 }
 
 function requiredString(body: Record<string, unknown>, ...keys: string[]): string {
@@ -53,6 +69,7 @@ function committedStance(value: unknown): Stance {
 
 function clientStageToPhase(stage: unknown): EventPhase {
   const mapping: Record<string, EventPhase> = {
+    lobby: 'lobby',
     opening: 'opening',
     initial: 'initial_voting',
     initial_voting: 'initial_voting',
@@ -60,8 +77,13 @@ function clientStageToPhase(stage: unknown): EventPhase {
     debating: 'debating',
   };
   const phase = typeof stage === 'string' ? mapping[stage] : undefined;
-  if (!phase) throw new DomainError('INVALID_STAGE', '通用阶段接口仅支持开场、开放初始站队或锁定进入辩论', 400);
+  if (!phase) throw new DomainError('INVALID_STAGE', '通用阶段接口仅支持候场、开场、初始站队或正式辩论', 400);
   return phase;
+}
+
+function socketRole(socket: Socket): SocketContext['role'] {
+  const role = socket.handshake.auth.role;
+  return role === 'host' || role === 'screen' ? role : 'audience';
 }
 
 function errorPayload(error: unknown) {
@@ -104,18 +126,36 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
   }
 
   service.onMutation((notice) => {
+    if (notice.name === 'activity:activated') {
+      for (const socket of io.sockets.sockets.values()) {
+        const context = socket.data.context as SocketContext | undefined;
+        if (!context || context.role === 'audience') continue;
+        const previousEventId = context.eventId;
+        context.eventId = notice.eventId;
+        if (previousEventId !== notice.eventId) {
+          void Promise.resolve(socket.leave(`event:${previousEventId}`))
+            .then(() => socket.join(`event:${notice.eventId}`));
+        }
+      }
+      io.emit(notice.name, notice.payload);
+      return;
+    }
     for (const socket of io.sockets.sockets.values()) {
       const context = socket.data.context as SocketContext | undefined;
       if (!context || context.eventId !== notice.eventId) continue;
       if (notice.name === 'vote:changed') {
         const vote = notice.payload as { participantId?: string; stance?: Stance };
-        if (vote.participantId === context.audience.id && vote.stance) {
+        if (context.audience && vote.participantId === context.audience.id && vote.stance) {
           context.audience = { ...context.audience, currentStance: vote.stance };
         }
       }
       if (notice.name === 'participant:muted') {
         const mutation = notice.payload as { participantId?: string; muted?: boolean };
-        if (mutation.participantId === context.audience.id && typeof mutation.muted === 'boolean') {
+        if (
+          context.audience &&
+          mutation.participantId === context.audience.id &&
+          typeof mutation.muted === 'boolean'
+        ) {
           context.audience = { ...context.audience, muted: mutation.muted };
         }
       }
@@ -132,10 +172,47 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
 
   app.get('/health', async () => ({ ok: true }));
 
+  app.get('/api/host/events', { preHandler: requireHost }, async () => service.listEvents());
+
+  app.post('/api/host/events', { preHandler: requireHost }, async (request, reply) => {
+    const body = recordBody(request.body);
+    const title = stringValue(body, 'title');
+    const topic = requiredString(body, 'topic');
+    const result = await service.createEvent(title ? { title, topic } : { topic });
+    const { snapshot, ...collection } = result;
+    return reply.code(201).send({ ...collection, ...response(snapshot) });
+  });
+
+  app.post<{ Params: { eventId: string } }>(
+    '/api/host/events/:eventId/activate',
+    { preHandler: requireHost },
+    async (request) => {
+      const result = await service.activateEvent(request.params.eventId);
+      const { snapshot, ...collection } = result;
+      return { ...collection, ...response(snapshot) };
+    },
+  );
+
+  app.get('/api/host/events/current', { preHandler: requireHost }, async () => {
+    const eventId = await service.currentEventId();
+    return response(await service.getSnapshot(eventId));
+  });
+
+  app.get<{ Params: { eventId: string } }>(
+    '/api/host/events/:eventId',
+    { preHandler: requireHost },
+    async (request) => response(await service.getSnapshot(request.params.eventId)),
+  );
+
   app.get('/api/events/current', async (request) => {
     const eventId = await service.currentEventId();
     const joined = await service.join(eventId, deviceToken(request));
     return { ...response(joined.snapshot, joined.participant), deviceToken: joined.token };
+  });
+
+  app.get('/api/events/current/view', async () => {
+    const eventId = await service.currentEventId();
+    return response(await service.getSnapshot(eventId));
   });
 
   app.get<{ Params: { eventId: string } }>('/api/events/:eventId', async (request) => {
@@ -170,13 +247,18 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
 
   app.post<{ Params: { eventId: string } }>('/api/events/:eventId/barrages', async (request) => {
     const body = recordBody(request.body);
-    const joined = await service.join(request.params.eventId, deviceToken(request, body));
-    const result = await service.sendBarrage(
+    const result = await service.submitBarrage(
       request.params.eventId,
-      joined.token,
+      deviceToken(request, body),
       requiredString(body, 'content'),
+      stringValue(body, 'clientMessageId', 'idempotencyKey'),
     );
-    return { barrage: result.barrage, ...response(result.snapshot, joined.participant) };
+    return {
+      barrage: result.barrage,
+      created: result.created,
+      deviceToken: result.token,
+      ...response(result.snapshot, result.participant),
+    };
   });
 
   app.patch<{ Params: { eventId: string } }>(
@@ -187,6 +269,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
       const snapshot = await service.setStage(
         request.params.eventId,
         clientStageToPhase(body.stage ?? body.phase),
+        requiredInteger(body, 'expectedVersion'),
       );
       return response(snapshot);
     },
@@ -328,6 +411,10 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
   );
 
   async function prepareSocket(socket: Socket): Promise<SocketContext> {
+    const role = socketRole(socket);
+    if (role === 'host' && socket.handshake.auth.hostKey !== hostKey) {
+      throw new DomainError('HOST_UNAUTHORIZED', '主持人密钥无效', 401);
+    }
     const suppliedToken =
       typeof socket.handshake.auth.deviceToken === 'string'
         ? socket.handshake.auth.deviceToken
@@ -338,11 +425,33 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
       typeof socket.handshake.auth.eventId === 'string'
         ? socket.handshake.auth.eventId
         : await service.currentEventId();
+    if (role !== 'audience') {
+      const context: SocketContext = { eventId, role };
+      socket.data.context = context;
+      await socket.join(`event:${eventId}`);
+      const snapshot = await service.getSnapshot(eventId);
+      const payload = { snapshot: toLiveSnapshot(snapshot) };
+      socket.emit('state:snapshot', payload);
+      socket.emit('event:snapshot', payload);
+      return context;
+    }
     const joined = await service.join(eventId, suppliedToken);
-    const context = { eventId, token: joined.token, audience: joined.participant };
+    const context: SocketContext = {
+      eventId,
+      role,
+      token: joined.token,
+      audience: joined.participant,
+    };
     socket.data.context = context;
     await socket.join(`event:${eventId}`);
+    if (!socket.connected) {
+      throw new DomainError('SOCKET_DISCONNECTED', '连接已断开', 499);
+    }
     await service.setPresence(eventId, joined.token, socket.id, true);
+    if (!socket.connected) {
+      await service.setPresence(eventId, joined.token, socket.id, false);
+      throw new DomainError('SOCKET_DISCONNECTED', '连接已断开', 499);
+    }
     const connectedSnapshot = await service.getSnapshot(eventId);
     socket.emit('state:snapshot', { snapshot: toLiveSnapshot(connectedSnapshot, joined.participant) });
     socket.emit('event:snapshot', { snapshot: toLiveSnapshot(connectedSnapshot, joined.participant) });
@@ -363,17 +472,21 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
   io.on('connection', (socket) => {
     void prepareSocket(socket)
       .then((context) => {
+        if (context.role !== 'audience' || !context.token || !context.audience) return;
+        const token = context.token;
+        let audience = context.audience;
         socket.on('vote:set', (raw: unknown, ack?: Ack) => {
           void socketCommand(socket, ack, async () => {
             const body = recordBody(raw);
             const result = await service.setStance(
               context.eventId,
-              context.token,
+              token,
               committedStance(stringValue(body, 'target', 'targetStance', 'stance')),
               requiredString(body, 'idempotencyKey'),
             );
-            context.audience = { ...context.audience, currentStance: result.vote.stance };
-            return { vote: result.vote, snapshot: toLiveSnapshot(result.snapshot, context.audience) };
+            audience = { ...audience, currentStance: result.vote.stance };
+            context.audience = audience;
+            return { vote: result.vote, snapshot: toLiveSnapshot(result.snapshot, audience) };
           });
         });
 
@@ -382,10 +495,15 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
             const body = recordBody(raw);
             const result = await service.sendBarrage(
               context.eventId,
-              context.token,
+              token,
               requiredString(body, 'content'),
+              stringValue(body, 'clientMessageId', 'idempotencyKey'),
             );
-            return { barrage: result.barrage, snapshot: toLiveSnapshot(result.snapshot, context.audience) };
+            return {
+              barrage: result.barrage,
+              created: result.created,
+              snapshot: toLiveSnapshot(result.snapshot, audience),
+            };
           });
         });
       })
@@ -396,7 +514,9 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
 
     socket.on('disconnect', () => {
       const context = socket.data.context as SocketContext | undefined;
-      if (context) void service.setPresence(context.eventId, context.token, socket.id, false).catch(() => undefined);
+      if (context?.role === 'audience' && context.token) {
+        void service.setPresence(context.eventId, context.token, socket.id, false).catch(() => undefined);
+      }
     });
   });
 

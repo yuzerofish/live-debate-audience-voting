@@ -15,8 +15,32 @@ export class InMemoryEventRepository implements EventRepository {
     this.currentId ??= event.id;
   }
 
+  async addAndSetCurrent(event: EventRecord, validateCurrent?: (current: EventRecord | null) => void): Promise<void> {
+    if (this.events.has(event.id)) {
+      throw new DomainError('EVENT_ALREADY_EXISTS', '活动已存在', 409);
+    }
+    const current = this.currentId ? this.events.get(this.currentId) ?? null : null;
+    validateCurrent?.(current);
+    this.events.set(event.id, event);
+    this.currentId = event.id;
+  }
+
+  async list(): Promise<readonly EventRecord[]> {
+    return [...this.events.values()];
+  }
+
   async findCurrentId(): Promise<string | null> {
     return this.currentId;
+  }
+
+  async setCurrentId(eventId: string, validateCurrent?: (current: EventRecord | null) => void): Promise<void> {
+    if (!this.events.has(eventId)) {
+      throw new DomainError('EVENT_NOT_FOUND', '活动不存在', 404);
+    }
+    if (this.currentId === eventId) return;
+    const current = this.currentId ? this.events.get(this.currentId) ?? null : null;
+    validateCurrent?.(current);
+    this.currentId = eventId;
   }
 
   async withEvent<T>(eventId: string, operation: (event: EventRecord) => T | Promise<T>): Promise<T> {

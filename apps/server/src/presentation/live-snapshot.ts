@@ -1,33 +1,9 @@
-import type { EventSnapshot, PublicParticipant, PublicRound } from '../domain/types.js';
-
-type ClientStage =
-  | 'lobby'
-  | 'opening'
-  | 'initial'
-  | 'debate'
-  | 'ending'
-  | 'result'
-  | 'result_reveal'
-  | 'ended';
-
-function clientStage(phase: EventSnapshot['event']['phase']): ClientStage {
-  switch (phase) {
-    case 'opening':
-      return 'opening';
-    case 'initial_voting':
-      return 'initial';
-    case 'debating':
-      return 'debate';
-    case 'ending_countdown':
-      return 'ending';
-    case 'result_reveal':
-      return 'result_reveal';
-    case 'ended':
-      return 'ended';
-    default:
-      return 'lobby';
-  }
-}
+import {
+  eventPhaseToLiveStage,
+  type EventSnapshot,
+  type PublicParticipant,
+  type PublicRound,
+} from '../domain/types.js';
 
 function clientRound(round: PublicRound | null, number: number) {
   if (!round) return null;
@@ -57,7 +33,7 @@ export function toLiveSnapshot(snapshot: EventSnapshot, participant?: PublicPart
       seriesName: snapshot.event.title,
       venue: '现场主舞台',
       joinCode: snapshot.event.id.toUpperCase(),
-      stage: clientStage(snapshot.event.phase),
+      stage: eventPhaseToLiveStage(snapshot.event.phase),
       phase: snapshot.event.phase,
       lockEndsAt: snapshot.ending?.deadlineAt ?? null,
     },

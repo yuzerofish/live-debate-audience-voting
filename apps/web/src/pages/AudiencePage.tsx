@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Countdown } from '../components/Countdown';
 import { PersuasionLine } from '../components/PersuasionLine';
 import { ResultPanel } from '../components/ResultPanel';
 import { Notice, StageChrome, StageKicker } from '../components/StageChrome';
 import { useLiveEvent } from '../hooks/useLiveEvent';
 import { useI18n } from '../i18n/I18nProvider';
-import type { LiveActions, LiveSnapshot, Side } from '../types';
+import type { ConnectionMode, LiveActions, LiveSnapshot, Side } from '../types';
 
 function AudienceIdentity({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
   const { stanceLabel, t } = useI18n();
@@ -62,13 +62,34 @@ function StanceButtons({
   );
 }
 
-function BarrageComposer({ snapshot, actions }: { snapshot: LiveSnapshot; actions: LiveActions }): JSX.Element {
+function BarrageComposer({
+  snapshot,
+  actions,
+  connection,
+}: {
+  snapshot: LiveSnapshot;
+  actions: LiveActions;
+  connection: ConnectionMode;
+}): JSX.Element {
   const { t } = useI18n();
   const [content, setContent] = useState('');
-  const send = () => {
-    if (!content.trim()) return;
-    void actions.sendBarrage(content);
-    setContent('');
+  const [sending, setSending] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const sendingRef = useRef(false);
+  const attemptRef = useRef(0);
+  const canSend = connection === 'live' && !sending;
+  const send = async () => {
+    const submitted = content.trim();
+    if (!submitted || connection !== 'live' || sendingRef.current) return;
+    const attempt = ++attemptRef.current;
+    sendingRef.current = true;
+    setSending(true);
+    const sent = await actions.sendBarrage(submitted);
+    if (attempt !== attemptRef.current) return;
+    sendingRef.current = false;
+    setSending(false);
+    if (sent) setContent((current) => current.trim() === submitted ? '' : current);
+    else window.requestAnimationFrame(() => inputRef.current?.focus());
   };
 
   return (
@@ -86,17 +107,33 @@ function BarrageComposer({ snapshot, actions }: { snapshot: LiveSnapshot; action
         <div className="barrage-composer">
           <label htmlFor="barrage-content" className="sr-only">{t('audience.barrageInput')}</label>
           <input
+            ref={inputRef}
             id="barrage-content"
             value={content}
             maxLength={80}
+            disabled={connection !== 'live' || sending}
             onChange={(event) => setContent(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') send();
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void send();
+              }
             }}
             placeholder={t('audience.barragePlaceholder')}
           />
-          <button type="button" onClick={send} disabled={!content.trim()} aria-label={t('audience.sendBarrageAria')}>{t('audience.send')}</button>
+          <button
+            type="button"
+            onClick={() => void send()}
+            disabled={!content.trim() || !canSend}
+            aria-label={t('audience.sendBarrageAria')}
+            aria-busy={sending}
+          >
+            {sending ? t('audience.sending') : t('audience.send')}
+          </button>
         </div>
+      )}
+      {!snapshot.audience.muted && connection !== 'live' && (
+        <p className="barrage-composer__status" role="status">{t('audience.barrageOffline')}</p>
       )}
       <div className="audience-barrage__latest">
         {snapshot.barrages.filter((item) => item.status === 'visible').slice(-3).reverse().map((item) => (
@@ -160,7 +197,15 @@ function AudienceInitial({ snapshot, actions }: { snapshot: LiveSnapshot; action
   );
 }
 
-function AudienceDebate({ snapshot, actions }: { snapshot: LiveSnapshot; actions: LiveActions }): JSX.Element {
+function AudienceDebate({
+  snapshot,
+  actions,
+  connection,
+}: {
+  snapshot: LiveSnapshot;
+  actions: LiveActions;
+  connection: ConnectionMode;
+}): JSX.Element {
   const { stanceLabel, t } = useI18n();
   const speakingSide = snapshot.round?.side === 'negative' ? stanceLabel('negative') : stanceLabel('affirmative');
   return (
@@ -181,7 +226,7 @@ function AudienceDebate({ snapshot, actions }: { snapshot: LiveSnapshot; actions
         <small>{t('audience.switchSuccess')}</small>
       </div>
       <StanceButtons snapshot={snapshot} onChange={(side) => void actions.changeStance(side)} />
-      <BarrageComposer snapshot={snapshot} actions={actions} />
+      <BarrageComposer key={snapshot.event.id} snapshot={snapshot} actions={actions} connection={connection} />
     </main>
   );
 }
@@ -247,7 +292,7 @@ export function AudiencePage(): JSX.Element {
       {stage === 'lobby' && <AudienceLobby snapshot={snapshot} />}
       {stage === 'opening' && <AudienceOpening snapshot={snapshot} />}
       {stage === 'initial' && <AudienceInitial snapshot={snapshot} actions={actions} />}
-      {stage === 'debate' && <AudienceDebate snapshot={snapshot} actions={actions} />}
+      {stage === 'debate' && <AudienceDebate snapshot={snapshot} actions={actions} connection={connection} />}
       {stage === 'ending' && <AudienceEnding snapshot={snapshot} />}
       {stage === 'result' && <AudienceResult snapshot={snapshot} />}
       {stage === 'closed' && <AudienceClosed snapshot={snapshot} />}

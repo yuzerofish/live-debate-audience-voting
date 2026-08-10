@@ -6,7 +6,15 @@ import { Notice, StageChrome } from '../components/StageChrome';
 import { useLiveEvent } from '../hooks/useLiveEvent';
 import { useI18n } from '../i18n/I18nProvider';
 import type { MessageKey } from '../i18n/messages';
-import type { ConnectionMode, LiveActions, LiveSnapshot, Side, Speaker, Stage } from '../types';
+import type {
+  ConnectionMode,
+  HostEventSummary,
+  LiveActions,
+  LiveSnapshot,
+  Side,
+  Speaker,
+  Stage,
+} from '../types';
 
 const stageOrder: Stage[] = ['lobby', 'opening', 'initial', 'debate', 'ending', 'result', 'closed'];
 
@@ -321,7 +329,8 @@ function StageData({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
   );
 }
 
-function roundDisabledReasonKey(snapshot: LiveSnapshot, hasSpeaker: boolean): MessageKey | null {
+function roundDisabledReasonKey(snapshot: LiveSnapshot, hasSpeaker: boolean, writeDisabled: boolean): MessageKey | null {
+  if (writeDisabled) return 'host.writeOffline';
   if (snapshot.event.stage === 'lobby' || snapshot.event.stage === 'opening') {
     return 'host.roundLockedBeforeInitial';
   }
@@ -332,14 +341,14 @@ function roundDisabledReasonKey(snapshot: LiveSnapshot, hasSpeaker: boolean): Me
   return null;
 }
 
-function RoundControl({ snapshot, actions }: { snapshot: LiveSnapshot; actions: LiveActions }): JSX.Element {
+function RoundControl({ snapshot, actions, writeDisabled }: { snapshot: LiveSnapshot; actions: LiveActions; writeDisabled: boolean }): JSX.Element {
   const { stanceLabel, t } = useI18n();
   const [side, setSide] = useState<Side>('affirmative');
   const sideSpeakers = snapshot.speakers.filter((speaker) => speaker.side === side);
   const [speakerId, setSpeakerId] = useState(sideSpeakers[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
   const speaking = snapshot.round?.status === 'speaking';
-  const disabledReasonKey = roundDisabledReasonKey(snapshot, sideSpeakers.length > 0);
+  const disabledReasonKey = roundDisabledReasonKey(snapshot, sideSpeakers.length > 0, writeDisabled);
   const disabledReason = disabledReasonKey ? t(disabledReasonKey) : null;
   const disabled = Boolean(disabledReason);
   const [now, setNow] = useState(Date.now());
@@ -381,7 +390,7 @@ function RoundControl({ snapshot, actions }: { snapshot: LiveSnapshot; actions: 
             <strong>{snapshot.round.speaker}</strong>
             <small>{t('host.roundElapsed', { number: snapshot.round.number, elapsed: formatElapsed(snapshot.round.startedAt, now) })}</small>
           </div>
-          <button type="button" disabled={busy} onClick={() => void run(actions.endRound)}>{t('host.endRound')}</button>
+          <button type="button" disabled={busy || writeDisabled} onClick={() => void run(actions.endRound)}>{t('host.endRound')}</button>
           {busy && <small className="inline-help">{t('host.savingRound')}</small>}
         </div>
       ) : (
@@ -404,13 +413,13 @@ function RoundControl({ snapshot, actions }: { snapshot: LiveSnapshot; actions: 
   );
 }
 
-function SpeakerSetup({ snapshot, actions }: { snapshot: LiveSnapshot; actions: LiveActions }): JSX.Element {
+function SpeakerSetup({ snapshot, actions, writeDisabled }: { snapshot: LiveSnapshot; actions: LiveActions; writeDisabled: boolean }): JSX.Element {
   const { stanceLabel, t } = useI18n();
   const [draft, setDraft] = useState<Speaker[]>(snapshot.speakers);
   const [name, setName] = useState('');
   const [side, setSide] = useState<Side>('affirmative');
   const [status, setStatus] = useState<SaveStatus>('saved');
-  const locked = snapshot.event.stage === 'result' || snapshot.event.stage === 'closed' || snapshot.round?.status === 'speaking';
+  const locked = writeDisabled || snapshot.event.stage === 'result' || snapshot.event.stage === 'closed' || snapshot.round?.status === 'speaking';
   const signature = JSON.stringify(snapshot.speakers);
   const dirty = JSON.stringify(draft) !== signature;
 
@@ -441,7 +450,9 @@ function SpeakerSetup({ snapshot, actions }: { snapshot: LiveSnapshot; actions: 
     }
   };
 
-  const lockedReason = snapshot.event.stage === 'result' || snapshot.event.stage === 'closed'
+  const lockedReason = writeDisabled
+    ? t('host.writeOffline')
+    : snapshot.event.stage === 'result' || snapshot.event.stage === 'closed'
     ? t('host.speakersLockedResult')
     : t('host.speakersLockedRound');
 
@@ -487,11 +498,11 @@ function SpeakerSetup({ snapshot, actions }: { snapshot: LiveSnapshot; actions: 
   );
 }
 
-function TopicSetup({ snapshot, actions }: { snapshot: LiveSnapshot; actions: LiveActions }): JSX.Element {
+function TopicSetup({ snapshot, actions, writeDisabled }: { snapshot: LiveSnapshot; actions: LiveActions; writeDisabled: boolean }): JSX.Element {
   const { t } = useI18n();
   const [topic, setTopic] = useState(snapshot.event.title);
   const [status, setStatus] = useState<SaveStatus>('saved');
-  const locked = snapshot.round?.status === 'speaking' || snapshot.event.stage === 'result' || snapshot.event.stage === 'closed';
+  const locked = writeDisabled || snapshot.round?.status === 'speaking' || snapshot.event.stage === 'result' || snapshot.event.stage === 'closed';
   const clean = topic.trim();
   const dirty = clean !== snapshot.event.title;
 
@@ -510,7 +521,9 @@ function TopicSetup({ snapshot, actions }: { snapshot: LiveSnapshot; actions: Li
     }
   };
 
-  const lockedReason = snapshot.round?.status === 'speaking'
+  const lockedReason = writeDisabled
+    ? t('host.writeOffline')
+    : snapshot.round?.status === 'speaking'
     ? t('host.topicLockedRound')
     : t('host.topicLockedResult');
   const invalidReason = clean.length < 4 ? t('host.topicMinLength') : !dirty ? t('host.topicSynced') : null;
@@ -536,12 +549,14 @@ function ModerationPanel({
   actions,
   connection,
   isMockPreview,
+  writeDisabled,
   onAskBan,
 }: {
   snapshot: LiveSnapshot;
   actions: LiveActions;
   connection: ConnectionMode;
   isMockPreview: boolean;
+  writeDisabled: boolean;
   onAskBan: (nickname: string) => void;
 }): JSX.Element {
   const { t } = useI18n();
@@ -575,8 +590,8 @@ function ModerationPanel({
               <p title={item.content}>{item.content}</p>
             </div>
             <div className="moderation-actions">
-              <button type="button" onClick={() => void actions.deleteBarrage(item.id)}>{t('host.delete')}</button>
-              {item.status === 'visible' && <button className="moderation-ban" type="button" onClick={() => onAskBan(item.nickname)}>{t('host.mute')}</button>}
+              <button type="button" disabled={writeDisabled} onClick={() => void actions.deleteBarrage(item.id)}>{t('host.delete')}</button>
+              {item.status === 'visible' && <button className="moderation-ban" type="button" disabled={writeDisabled} onClick={() => onAskBan(item.nickname)}>{t('host.mute')}</button>}
             </div>
           </article>
         ))}
@@ -586,7 +601,7 @@ function ModerationPanel({
   );
 }
 
-function ActivitySettings({ snapshot, actions }: { snapshot: LiveSnapshot; actions: LiveActions }): JSX.Element {
+function ActivitySettings({ snapshot, actions, writeDisabled }: { snapshot: LiveSnapshot; actions: LiveActions; writeDisabled: boolean }): JSX.Element {
   const { t } = useI18n();
   const [open, setOpen] = useState(snapshot.event.stage === 'lobby');
   const previousStage = useRef(snapshot.event.stage);
@@ -605,15 +620,268 @@ function ActivitySettings({ snapshot, actions }: { snapshot: LiveSnapshot; actio
       </button>
       {open && (
         <div className="host-settings__content" id="host-settings-content">
-          <TopicSetup snapshot={snapshot} actions={actions} />
-          <SpeakerSetup snapshot={snapshot} actions={actions} />
+          <TopicSetup snapshot={snapshot} actions={actions} writeDisabled={writeDisabled} />
+          <SpeakerSetup snapshot={snapshot} actions={actions} writeDisabled={writeDisabled} />
         </div>
       )}
     </section>
   );
 }
 
-function ConfirmDialog({ intent, onCancel, onConfirm }: { intent: Exclude<DialogIntent, null>; onCancel: () => void; onConfirm: () => void }): JSX.Element {
+function HostActivityBar({
+  events,
+  currentEventId,
+  snapshot,
+  pending,
+  stageBusy,
+  onRequestSwitch,
+  onRequestCreate,
+  onRequestStage,
+}: {
+  events: HostEventSummary[];
+  currentEventId: string;
+  snapshot: LiveSnapshot;
+  pending: boolean;
+  stageBusy: boolean;
+  onRequestSwitch: (event: HostEventSummary) => void;
+  onRequestCreate: () => void;
+  onRequestStage: (stage: Stage) => void;
+}): JSX.Element {
+  const { stageLabel, t } = useI18n();
+  const fallback: HostEventSummary = {
+    id: snapshot.event.id,
+    title: snapshot.event.seriesName,
+    topic: snapshot.event.title,
+    stage: snapshot.event.stage,
+    phase: snapshot.event.stage,
+    createdAt: '',
+    updatedAt: '',
+    participantCount: snapshot.counts.affirmative + snapshot.counts.negative + snapshot.counts.undecided,
+    onlineCount: snapshot.counts.online,
+    isCurrent: true,
+  };
+  const displayedEvents = events.length ? events : [fallback];
+  const current = displayedEvents.find((event) => event.id === currentEventId) ?? fallback;
+  const speaking = snapshot.round?.status === 'speaking';
+  const stageLocked = speaking || ['debate', 'ending', 'result', 'closed'].includes(snapshot.event.stage);
+  const activityLocked = speaking || snapshot.event.stage === 'ending';
+  const busy = pending || stageBusy;
+
+  return (
+    <section className="host-activity-bar" aria-labelledby="host-activity-title">
+      <div className="host-activity-bar__context">
+        <span id="host-activity-title">{t('host.activity.current')}</span>
+        <strong>{current.title}</strong>
+        <p title={current.topic}>{current.topic}</p>
+        <small>
+          {stageLabel(current.stage)} · {t('host.activity.participants', { count: current.participantCount })}
+        </small>
+      </div>
+
+      <label className="host-activity-field">
+        <span>{t('host.activity.switchLabel')}</span>
+        <select
+          value={currentEventId || snapshot.event.id}
+          disabled={busy || activityLocked || displayedEvents.length < 2}
+          onChange={(event) => {
+            const selected = displayedEvents.find((item) => item.id === event.target.value);
+            if (selected && selected.id !== currentEventId) onRequestSwitch(selected);
+          }}
+        >
+          {displayedEvents.map((event) => (
+            <option key={event.id} value={event.id}>
+              {event.title} · {stageLabel(event.stage)}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="host-activity-field">
+        <span>{t('host.activity.stageLabel')}</span>
+        <select
+          value={snapshot.event.stage}
+          disabled={busy || stageLocked}
+          onChange={(event) => onRequestStage(event.target.value as Stage)}
+        >
+          {stageOrder.map((stage) => (
+            <option key={stage} value={stage} disabled={!['lobby', 'opening', 'initial', 'debate'].includes(stage)}>
+              {stageLabel(stage)}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <button
+        className="primary-action host-activity-bar__create"
+        type="button"
+        disabled={busy || activityLocked}
+        onClick={onRequestCreate}
+      >
+        {snapshot.event.stage === 'closed' ? t('host.activity.createNext') : t('host.activity.create')}
+      </button>
+
+      <p className={`host-activity-bar__help ${stageLocked ? 'is-locked' : ''}`}>
+        {speaking
+          ? t('host.activity.lockedSpeaking')
+          : snapshot.event.stage === 'debate'
+            ? t('host.activity.lockedDebate')
+            : snapshot.event.stage === 'ending'
+              ? t('host.activity.lockedEnding')
+              : t('host.activity.stageHelp')}
+      </p>
+    </section>
+  );
+}
+
+function SwitchActivityDialog({
+  event,
+  pending,
+  onCancel,
+  onConfirm,
+}: {
+  event: HostEventSummary;
+  pending: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}): JSX.Element {
+  const { stageLabel, t } = useI18n();
+  return (
+    <div className="dialog-backdrop" role="presentation" onMouseDown={onCancel}>
+      <section
+        className="confirm-dialog host-activity-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="switch-activity-title"
+        onKeyDown={(keyboardEvent) => { if (keyboardEvent.key === 'Escape' && !pending) onCancel(); }}
+        onMouseDown={(mouseEvent) => mouseEvent.stopPropagation()}
+      >
+        <span className="dialog-icon" aria-hidden="true">↗</span>
+        <span>{t('host.activity.switchEyebrow')}</span>
+        <h2 id="switch-activity-title">{t('host.activity.switchTitle', { title: event.title })}</h2>
+        <p>{t('host.activity.switchBody', { stage: stageLabel(event.stage) })}</p>
+        <div>
+          <button type="button" className="secondary-action" onClick={onCancel} disabled={pending} autoFocus>
+            {t('host.activity.keepCurrent')}
+          </button>
+          <button type="button" className="primary-action" onClick={onConfirm} disabled={pending}>
+            {pending ? t('host.activity.switching') : t('host.activity.confirmSwitch')}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function StageJumpDialog({ pending, onCancel, onConfirm }: { pending: boolean; onCancel: () => void; onConfirm: () => void }): JSX.Element {
+  const { t } = useI18n();
+  return (
+    <div className="dialog-backdrop" role="presentation" onMouseDown={onCancel}>
+      <section
+        className="confirm-dialog confirm-dialog--warning host-activity-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="stage-jump-title"
+        onKeyDown={(keyboardEvent) => { if (keyboardEvent.key === 'Escape' && !pending) onCancel(); }}
+        onMouseDown={(mouseEvent) => mouseEvent.stopPropagation()}
+      >
+        <span className="dialog-icon" aria-hidden="true">!</span>
+        <span>{t('host.activity.stageConfirmEyebrow')}</span>
+        <h2 id="stage-jump-title">{t('host.activity.stageConfirmTitle')}</h2>
+        <p>{t('host.activity.stageConfirmBody')}</p>
+        <div>
+          <button type="button" className="secondary-action" onClick={onCancel} disabled={pending} autoFocus>{t('host.cancel')}</button>
+          <button type="button" className="warning-action" onClick={onConfirm} disabled={pending}>
+            {pending ? t('host.activity.stageChanging') : t('host.activity.stageConfirm')}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function CreateActivityDialog({
+  pending,
+  onCancel,
+  onCreate,
+}: {
+  pending: boolean;
+  onCancel: () => void;
+  onCreate: (title: string, topic: string) => Promise<boolean>;
+}): JSX.Element {
+  const { t } = useI18n();
+  const [title, setTitle] = useState('');
+  const [topic, setTopic] = useState('');
+  const cleanTitle = title.trim();
+  const cleanTopic = topic.trim();
+
+  return (
+    <div className="dialog-backdrop" role="presentation" onMouseDown={onCancel}>
+      <form
+        className="confirm-dialog host-activity-dialog host-activity-dialog--form"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="create-activity-title"
+        onKeyDown={(keyboardEvent) => { if (keyboardEvent.key === 'Escape' && !pending) onCancel(); }}
+        onMouseDown={(mouseEvent) => mouseEvent.stopPropagation()}
+        onSubmit={(submitEvent) => {
+          submitEvent.preventDefault();
+          void onCreate(cleanTitle, cleanTopic).then((created) => { if (created) onCancel(); });
+        }}
+      >
+        <span className="dialog-icon host-activity-dialog__create-icon" aria-hidden="true">＋</span>
+        <span>{t('host.activity.createEyebrow')}</span>
+        <h2 id="create-activity-title">{t('host.activity.createTitle')}</h2>
+        <p>{t('host.activity.createBody')}</p>
+        <div className="host-activity-dialog__fields">
+          <label>
+            <span>{t('host.activity.nameLabel')}</span>
+            <input
+              value={title}
+              maxLength={60}
+              aria-invalid={title.length > 0 && !cleanTitle}
+              aria-describedby="create-activity-validation"
+              placeholder={t('host.activity.namePlaceholder')}
+              disabled={pending}
+              onChange={(inputEvent) => setTitle(inputEvent.target.value)}
+              autoFocus
+            />
+          </label>
+          <label>
+            <span>{t('host.activity.topicLabel')}</span>
+            <textarea
+              value={topic}
+              maxLength={80}
+              aria-invalid={topic.length > 0 && cleanTopic.length < 4}
+              aria-describedby="create-activity-validation"
+              placeholder={t('host.activity.topicPlaceholder')}
+              disabled={pending}
+              onChange={(inputEvent) => setTopic(inputEvent.target.value)}
+            />
+          </label>
+        </div>
+        <small className="host-activity-dialog__validation" id="create-activity-validation">{t('host.activity.validation')}</small>
+        <div>
+          <button type="button" className="secondary-action" onClick={onCancel} disabled={pending}>{t('host.cancel')}</button>
+          <button type="submit" className="primary-action" disabled={pending || !cleanTitle || cleanTopic.length < 4}>
+            {pending ? t('host.activity.creating') : t('host.activity.createAndSwitch')}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function ConfirmDialog({
+  intent,
+  pending,
+  onCancel,
+  onConfirm,
+}: {
+  intent: Exclude<DialogIntent, null>;
+  pending: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}): JSX.Element {
   const { t } = useI18n();
   const copy = intent.kind === 'ending'
     ? {
@@ -655,8 +923,8 @@ function ConfirmDialog({ intent, onCancel, onConfirm }: { intent: Exclude<Dialog
         <h2 id="confirm-dialog-title">{copy.title}</h2>
         <p>{copy.body}</p>
         <div>
-          <button type="button" className="secondary-action" onClick={onCancel} autoFocus>{t('host.cancel')}</button>
-          <button type="button" className={copy.tone === 'warning' ? 'warning-action' : 'danger-action'} onClick={onConfirm}>{copy.confirm}</button>
+          <button type="button" className="secondary-action" onClick={onCancel} disabled={pending} autoFocus>{t('host.cancel')}</button>
+          <button type="button" className={copy.tone === 'warning' ? 'warning-action' : 'danger-action'} onClick={onConfirm} disabled={pending}>{copy.confirm}</button>
         </div>
       </section>
     </div>
@@ -665,36 +933,59 @@ function ConfirmDialog({ intent, onCancel, onConfirm }: { intent: Exclude<Dialog
 
 export function HostPage(): JSX.Element {
   const { t } = useI18n();
-  const { snapshot, connection, notice, actions } = useLiveEvent('host');
+  const {
+    snapshot,
+    connection,
+    notice,
+    hostEvents,
+    currentEventId,
+    activityPending,
+    hasAuthoritativeSnapshot,
+    hostEmpty,
+    actions,
+  } = useLiveEvent('host');
   const [dialog, setDialog] = useState<DialogIntent>(null);
+  const [switchingTo, setSwitchingTo] = useState<HostEventSummary | null>(null);
+  const [creatingActivity, setCreatingActivity] = useState(false);
+  const [confirmingDebate, setConfirmingDebate] = useState(false);
   const [stageBusy, setStageBusy] = useState(false);
   const seconds = useCountdown(snapshot.event.lockEndsAt);
   const isMockPreview = new URLSearchParams(window.location.search).get('mock') === '1';
+  const writeDisabled = connection !== 'live' && !isMockPreview;
 
-  const runStageAction = async (action: () => Promise<void>) => {
-    if (stageBusy) return;
+  const runStageAction = async (action: () => Promise<void | boolean>): Promise<boolean> => {
+    if (stageBusy || writeDisabled) return false;
     setStageBusy(true);
     try {
-      await action();
+      const result = await action();
+      return result !== false;
     } finally {
       setStageBusy(false);
     }
   };
 
   useEffect(() => {
-    if (snapshot.event.stage === 'ending' && snapshot.event.lockEndsAt && seconds === 0 && !stageBusy) {
+    if (snapshot.event.stage === 'ending' && snapshot.event.lockEndsAt && seconds === 0 && !stageBusy && !writeDisabled) {
       void runStageAction(actions.finalize);
     }
-  }, [actions, seconds, snapshot.event.lockEndsAt, snapshot.event.stage, stageBusy]);
+  }, [actions, seconds, snapshot.event.lockEndsAt, snapshot.event.stage, stageBusy, writeDisabled]);
 
   const confirmDialog = () => {
     const intent = dialog;
     if (!intent) return;
-    setDialog(null);
-    if (intent.kind === 'ending') void runStageAction(actions.beginEnding);
-    if (intent.kind === 'finalize') void runStageAction(actions.finalize);
-    if (intent.kind === 'close') void runStageAction(actions.closeEvent);
-    if (intent.kind === 'ban') void actions.banAudience(intent.nickname);
+    if (intent.kind === 'ban') {
+      setDialog(null);
+      void actions.banAudience(intent.nickname);
+      return;
+    }
+    const action = intent.kind === 'ending'
+      ? actions.beginEnding
+      : intent.kind === 'finalize'
+        ? actions.finalize
+        : actions.closeEvent;
+    void runStageAction(action).then((completed) => {
+      if (completed) setDialog(null);
+    });
   };
 
   const liveWorkspace = useMemo(() => {
@@ -705,20 +996,77 @@ export function HostPage(): JSX.Element {
           <span>{t('host.closed')}</span>
           <strong>{t('host.closedReadOnly')}</strong>
           <p>{t('host.closedBody')}</p>
+          <button className="primary-action host-closed-panel__next" type="button" disabled={writeDisabled} onClick={() => setCreatingActivity(true)}>
+            {t('host.activity.createNext')}
+          </button>
         </section>
       );
     }
     return null;
-  }, [snapshot, t]);
+  }, [snapshot, t, writeDisabled]);
+
+  if (!hasAuthoritativeSnapshot && connection === 'offline' && !isMockPreview) {
+    return (
+      <StageChrome stage="lobby" connection={connection} venue={t('host.unavailableVenue')} role="host" roleLabel={t('role.host')} className="host-app">
+        <main className="host-main">
+          <section className="host-unavailable" role="alert">
+            <span>{t('host.unavailableEyebrow')}</span>
+            <h1>{t('host.unavailableTitle')}</h1>
+            <p>{notice || t('host.unavailableBody')}</p>
+            <button className="primary-action" type="button" onClick={() => window.location.reload()}>{t('host.retryConnection')}</button>
+          </section>
+        </main>
+      </StageChrome>
+    );
+  }
+
+  if (hostEmpty && !isMockPreview) {
+    return (
+      <StageChrome stage="lobby" connection={connection} venue={t('host.unavailableVenue')} role="host" roleLabel={t('role.host')} className="host-app">
+        <main className="host-main">
+          <section className="host-unavailable host-empty-state">
+            <span>{t('host.emptyEyebrow')}</span>
+            <h1>{t('host.emptyTitle')}</h1>
+            <p>{t('host.emptyBody')}</p>
+            <button className="primary-action" type="button" disabled={activityPending} onClick={() => setCreatingActivity(true)}>{t('host.activity.create')}</button>
+          </section>
+        </main>
+        {creatingActivity && (
+          <CreateActivityDialog
+            pending={activityPending}
+            onCancel={() => { if (!activityPending) setCreatingActivity(false); }}
+            onCreate={(title, topic) => actions.createEvent({ title, topic })}
+          />
+        )}
+        <Notice>{notice}</Notice>
+      </StageChrome>
+    );
+  }
 
   return (
     <StageChrome stage={snapshot.event.stage} connection={connection} venue={snapshot.event.venue} role="host" roleLabel={t('role.host')} className="host-app">
       <main className="host-main">
+        <HostActivityBar
+          events={hostEvents}
+          currentEventId={currentEventId}
+          snapshot={snapshot}
+          pending={activityPending || connection !== 'live'}
+          stageBusy={stageBusy}
+          onRequestSwitch={setSwitchingTo}
+          onRequestCreate={() => setCreatingActivity(true)}
+          onRequestStage={(stage) => {
+            if (stage === 'debate' && snapshot.event.stage !== 'debate') {
+              setConfirmingDebate(true);
+              return;
+            }
+            void runStageAction(() => actions.setStage(stage));
+          }}
+        />
         <CommandCenter
           snapshot={snapshot}
           connection={connection}
           seconds={seconds}
-          busy={stageBusy}
+          busy={stageBusy || writeDisabled}
           isMockPreview={isMockPreview}
           onAdvance={(stage) => void runStageAction(() => actions.setStage(stage))}
           onAskEnding={() => setDialog({ kind: 'ending' })}
@@ -730,14 +1078,44 @@ export function HostPage(): JSX.Element {
         {liveWorkspace ?? (
           <section className="host-workbench" aria-label={t('host.workspaceAria')}>
             <StageData snapshot={snapshot} />
-            <RoundControl snapshot={snapshot} actions={actions} />
-            <ModerationPanel snapshot={snapshot} actions={actions} connection={connection} isMockPreview={isMockPreview} onAskBan={(nickname) => setDialog({ kind: 'ban', nickname })} />
+            <RoundControl snapshot={snapshot} actions={actions} writeDisabled={writeDisabled} />
+            <ModerationPanel snapshot={snapshot} actions={actions} connection={connection} isMockPreview={isMockPreview} writeDisabled={writeDisabled} onAskBan={(nickname) => setDialog({ kind: 'ban', nickname })} />
           </section>
         )}
 
-        <ActivitySettings snapshot={snapshot} actions={actions} />
+        <ActivitySettings snapshot={snapshot} actions={actions} writeDisabled={writeDisabled} />
       </main>
-      {dialog && <ConfirmDialog intent={dialog} onCancel={() => setDialog(null)} onConfirm={confirmDialog} />}
+      {dialog && <ConfirmDialog intent={dialog} pending={stageBusy} onCancel={() => { if (!stageBusy) setDialog(null); }} onConfirm={confirmDialog} />}
+      {switchingTo && (
+        <SwitchActivityDialog
+          event={switchingTo}
+          pending={activityPending}
+          onCancel={() => { if (!activityPending) setSwitchingTo(null); }}
+          onConfirm={() => {
+            void actions.activateEvent(switchingTo.id).then((switched) => {
+              if (switched) setSwitchingTo(null);
+            });
+          }}
+        />
+      )}
+      {confirmingDebate && (
+        <StageJumpDialog
+          pending={stageBusy}
+          onCancel={() => { if (!stageBusy) setConfirmingDebate(false); }}
+          onConfirm={() => {
+            void runStageAction(() => actions.setStage('debate')).then((changed) => {
+              if (changed) setConfirmingDebate(false);
+            });
+          }}
+        />
+      )}
+      {creatingActivity && (
+        <CreateActivityDialog
+          pending={activityPending}
+          onCancel={() => { if (!activityPending) setCreatingActivity(false); }}
+          onCreate={(title, topic) => actions.createEvent({ title, topic })}
+        />
+      )}
       <Notice>{notice}</Notice>
     </StageChrome>
   );

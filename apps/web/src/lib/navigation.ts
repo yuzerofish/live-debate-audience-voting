@@ -4,14 +4,18 @@ const isSubpathBuild = baseUrl !== '/';
 const knownViews = new Set(['screen', 'audience', 'host', 'about', 'support']);
 
 export function appHref(path: string): string {
-  if (!isSubpathBuild) return path;
-  if (path === '/') return baseUrl;
+  return appHrefForBase(path, baseUrl);
+}
+
+export function appHrefForBase(path: string, targetBaseUrl: string): string {
+  const subpathBuild = targetBaseUrl !== '/';
+  if (!subpathBuild) return path;
+  if (path === '/') return targetBaseUrl;
 
   const view = path.replace(/^\//, '');
-  if (['about', 'support'].includes(view)) return `${baseUrl}${view}/`;
+  if (['about', 'support'].includes(view)) return `${targetBaseUrl}${view}/`;
   const params = new URLSearchParams({ view });
-  params.set('mock', '1');
-  return `${baseUrl}?${params.toString()}`;
+  return `${targetBaseUrl}?${params.toString()}`;
 }
 
 export function currentAppPath(): string {

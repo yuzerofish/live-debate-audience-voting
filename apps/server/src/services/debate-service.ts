@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { DomainError, assertDomain } from '../domain/errors.js';
+import { eventPhaseToLiveStage } from '../domain/types.js';
 import type {
   BarrageRecord,
   Conversion,
@@ -8,6 +9,7 @@ import type {
   EventPhase,
   EventRecord,
   EventSnapshot,
+  EventSummary,
   FinalResult,
   JoinResult,
   ParticipantRecord,
@@ -34,7 +36,8 @@ export type MutationEventName =
   | 'participant:muted'
   | 'event:ending'
   | 'event:result'
-  | 'event:closed';
+  | 'event:closed'
+  | 'activity:activated';
 
 export interface MutationNotice {
   eventId: string;
@@ -47,8 +50,21 @@ export interface DebateServiceOptions {
   endingDurationMs?: number;
   barrageWindowMs?: number;
   barrageLimit?: number;
+  barrageIdempotencyTtlMs?: number;
+  barrageIdempotencyLimit?: number;
   sensitiveWords?: string[];
   clock?: ServiceClock;
+}
+
+interface ValidatedBarrageInput {
+  content: string;
+  clientMessageId: string;
+}
+
+interface BarrageMutationResult {
+  barrage: BarrageRecord;
+  snapshot: EventSnapshot;
+  created: boolean;
 }
 
 const systemClock: ServiceClock = { now: () => new Date() };
@@ -60,14 +76,24 @@ function nowIso(clock: ServiceClock): string {
   return clock.now().toISOString();
 }
 
-export function createSeedEvent(clock: ServiceClock = systemClock): EventRecord {
+function createEventRecord(
+  input: {
+    id: string;
+    title: string;
+    topic: string;
+    affirmativeLabel?: string;
+    negativeLabel?: string;
+    speakers?: SpeakerRecord[];
+  },
+  clock: ServiceClock,
+): EventRecord {
   const now = nowIso(clock);
   return {
-    id: 'demo',
-    title: '当前脱口秀场',
-    topic: 'AI 会让人类变得更有创造力吗？',
-    affirmativeLabel: '会，AI 是创造力放大器',
-    negativeLabel: '不会，AI 会让创造趋同',
+    id: input.id,
+    title: input.title,
+    topic: input.topic,
+    affirmativeLabel: input.affirmativeLabel ?? '支持',
+    negativeLabel: input.negativeLabel ?? '反对',
     phase: 'lobby',
     version: 1,
     createdAt: now,
@@ -75,29 +101,57 @@ export function createSeedEvent(clock: ServiceClock = systemClock): EventRecord 
     participantsByToken: new Map(),
     participantsById: new Map(),
     idempotency: new Map(),
+    barrageIdempotency: new Map(),
     initialSnapshot: null,
     rounds: [],
     activeRoundId: null,
-    speakers: [
-      { id: 'speaker-linxiaotang', name: '林晓棠', side: 'affirmative' },
-      { id: 'speaker-chenmo', name: '陈默', side: 'affirmative' },
-      { id: 'speaker-zhouzihang', name: '周子航', side: 'negative' },
-      { id: 'speaker-yetang', name: '叶棠', side: 'negative' },
-    ],
+    speakers: input.speakers?.map((speaker) => ({ ...speaker })) ?? [],
     barrages: [],
     ending: null,
     finalResult: null,
   };
 }
 
+export function createSeedEvent(clock: ServiceClock = systemClock): EventRecord {
+  return createEventRecord(
+    {
+      id: 'demo',
+      title: '当前脱口秀场',
+      topic: 'AI 会让人类变得更有创造力吗？',
+      affirmativeLabel: '会，AI 是创造力放大器',
+      negativeLabel: '不会，AI 会让创造趋同',
+      speakers: [
+        { id: 'speaker-linxiaotang', name: '林晓棠', side: 'affirmative' },
+        { id: 'speaker-chenmo', name: '陈默', side: 'affirmative' },
+        { id: 'speaker-zhouzihang', name: '周子航', side: 'negative' },
+        { id: 'speaker-yetang', name: '叶棠', side: 'negative' },
+      ],
+    },
+    clock,
+  );
+}
+
+export interface EventCollection {
+  currentEventId: string | null;
+  events: EventSummary[];
+}
+
+export interface EventManagementResult extends EventCollection {
+  currentEventId: string;
+  snapshot: EventSnapshot;
+}
+
 export class DebateService {
   private readonly endingDurationMs: number;
   private readonly barrageWindowMs: number;
   private readonly barrageLimit: number;
+  private readonly barrageIdempotencyTtlMs: number;
+  private readonly barrageIdempotencyLimit: number;
   private readonly sensitiveWords: string[];
   private readonly clock: ServiceClock;
   private readonly listeners = new Set<(notice: MutationNotice) => void>();
   private readonly endingTimers = new Map<string, NodeJS.Timeout>();
+  private activityTail: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly repository: EventRepository,
@@ -106,6 +160,17 @@ export class DebateService {
     this.endingDurationMs = options.endingDurationMs ?? 10_000;
     this.barrageWindowMs = options.barrageWindowMs ?? 10_000;
     this.barrageLimit = options.barrageLimit ?? 3;
+    this.barrageIdempotencyTtlMs = options.barrageIdempotencyTtlMs ?? 24 * 60 * 60 * 1_000;
+    this.barrageIdempotencyLimit = options.barrageIdempotencyLimit ?? 2_000;
+    if (!Number.isInteger(this.barrageLimit) || this.barrageLimit < 1) {
+      throw new Error('barrageLimit must be a positive integer');
+    }
+    if (!Number.isInteger(this.barrageIdempotencyLimit) || this.barrageIdempotencyLimit < 1) {
+      throw new Error('barrageIdempotencyLimit must be a positive integer');
+    }
+    if (!Number.isFinite(this.barrageIdempotencyTtlMs) || this.barrageIdempotencyTtlMs < 1) {
+      throw new Error('barrageIdempotencyTtlMs must be positive');
+    }
     this.sensitiveWords = (options.sensitiveWords ?? DEFAULT_SENSITIVE_WORDS).map((word) => word.toLowerCase());
     this.clock = options.clock ?? systemClock;
   }
@@ -127,6 +192,68 @@ export class DebateService {
     return eventId;
   }
 
+  async listEvents(): Promise<EventCollection> {
+    const [currentEventId, records] = await Promise.all([
+      this.repository.findCurrentId(),
+      this.repository.list(),
+    ]);
+    const events = records
+      .map((event) => this.toEventSummary(event, event.id === currentEventId))
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+    return { currentEventId, events };
+  }
+
+  async createEvent(input: { title?: string; topic: string }): Promise<EventManagementResult> {
+    const topic = input.topic.trim();
+    const title = input.title?.trim() || topic;
+    const topicLength = Array.from(topic).length;
+    const titleLength = Array.from(title).length;
+    assertDomain(topicLength >= 4 && topicLength <= 80, 'INVALID_TOPIC', '辩题需为 4–80 个字符');
+    assertDomain(titleLength >= 1 && titleLength <= 60, 'INVALID_TITLE', '活动名称需为 1–60 个字符');
+
+    return this.withActivityLock(async () => {
+      let event: EventRecord | null = null;
+      for (let attempt = 0; attempt < 5 && !event; attempt += 1) {
+        const candidate = createEventRecord(
+          { id: randomUUID().replaceAll('-', '').slice(0, 8), title, topic },
+          this.clock,
+        );
+        try {
+          await this.repository.addAndSetCurrent(candidate, (current) => this.assertActivitySwitchAllowed(current));
+          event = candidate;
+        } catch (error) {
+          if (!(error instanceof DomainError) || error.code !== 'EVENT_ALREADY_EXISTS') throw error;
+        }
+      }
+      if (!event) throw new DomainError('EVENT_ID_EXHAUSTED', '暂时无法生成活动编号，请重试', 503);
+
+      const snapshot = await this.getSnapshot(event.id);
+      const collection = await this.listEvents();
+      this.notify(
+        event.id,
+        'activity:activated',
+        { eventId: event.id, currentEventId: event.id },
+        snapshot,
+      );
+      return { currentEventId: event.id, events: collection.events, snapshot };
+    });
+  }
+
+  async activateEvent(eventId: string): Promise<EventManagementResult> {
+    return this.withActivityLock(async () => {
+      const previousEventId = await this.repository.findCurrentId();
+      if (previousEventId !== eventId) {
+        await this.repository.setCurrentId(eventId, (current) => this.assertActivitySwitchAllowed(current));
+      }
+      const snapshot = await this.getSnapshot(eventId);
+      const collection = await this.listEvents();
+      if (previousEventId !== eventId) {
+        this.notify(eventId, 'activity:activated', { eventId, currentEventId: eventId }, snapshot);
+      }
+      return { currentEventId: eventId, events: collection.events, snapshot };
+    });
+  }
+
   async getSnapshot(eventId: string): Promise<EventSnapshot> {
     return this.repository.withEvent(eventId, (event) => this.toSnapshot(event));
   }
@@ -138,22 +265,7 @@ export class DebateService {
       let created = false;
       if (!participant) {
         created = true;
-        const joinedAt = nowIso(this.clock);
-        participant = {
-          id: randomUUID(),
-          token,
-          nickname: this.makeNickname(event.participantsByToken.size),
-          currentStance: 'uncommitted',
-          joinedAt,
-          joinedAfterInitialLock: event.initialSnapshot !== null,
-          muted: false,
-          connectionIds: new Set(),
-          lastSeenAt: joinedAt,
-          barrageTimestamps: [],
-        };
-        event.participantsByToken.set(token, participant);
-        event.participantsById.set(participant.id, participant);
-        this.touch(event);
+        participant = this.createParticipant(event, token);
       } else {
         participant.lastSeenAt = nowIso(this.clock);
       }
@@ -258,25 +370,47 @@ export class DebateService {
   async lockInitialVoting(eventId: string): Promise<EventSnapshot> {
     return this.mutateStage(eventId, 'debating', (event) => {
       assertDomain(event.phase === 'initial_voting', 'INVALID_PHASE_TRANSITION', '只能在初始站队开放后锁定快照', 409);
-      assertDomain(!event.initialSnapshot, 'INITIAL_SNAPSHOT_LOCKED', '初始票快照已锁定', 409);
-      const baselineByParticipantId = new Map<string, CurrentStance>();
-      for (const participant of event.participantsByToken.values()) {
-        baselineByParticipantId.set(participant.id, participant.currentStance);
-      }
-      event.initialSnapshot = {
-        lockedAt: nowIso(this.clock),
-        counts: this.counts(event),
-        baselineByParticipantId,
-      };
+      this.captureInitialSnapshot(event);
       event.phase = 'debating';
     });
   }
 
-  async setStage(eventId: string, phase: EventPhase): Promise<EventSnapshot> {
-    if (phase === 'opening') return this.startOpening(eventId);
-    if (phase === 'initial_voting') return this.openInitialVoting(eventId);
-    if (phase === 'debating') return this.lockInitialVoting(eventId);
-    throw new DomainError('INVALID_PHASE_TRANSITION', '该阶段不能通过通用阶段接口设置', 409);
+  async setStage(eventId: string, phase: EventPhase, expectedVersion: number): Promise<EventSnapshot> {
+    assertDomain(
+      phase === 'lobby' || phase === 'opening' || phase === 'initial_voting' || phase === 'debating',
+      'INVALID_PHASE_TRANSITION',
+      '结束倒计时、结果揭晓与活动关闭必须使用专用接口',
+      409,
+    );
+    const outcome = await this.repository.withEvent(eventId, (event) => {
+      assertDomain(
+        event.version === expectedVersion,
+        'EVENT_VERSION_CONFLICT',
+        '活动状态已更新，请刷新后重试',
+        409,
+      );
+      assertDomain(!event.activeRoundId, 'ACTIVE_ROUND_EXISTS', '请先结束当前发言轮次', 409);
+      assertDomain(
+        event.phase === 'lobby' ||
+          event.phase === 'opening' ||
+          event.phase === 'initial_voting' ||
+          event.phase === 'debating',
+        'INVALID_PHASE_TRANSITION',
+        '当前阶段必须使用结束流程专用接口调整',
+        409,
+      );
+      if (event.phase === 'debating' || event.initialSnapshot) {
+        assertDomain(phase === 'debating', 'INVALID_PHASE_TRANSITION', '进入正式辩论后不能退回准备阶段', 409);
+        return { changed: false, snapshot: this.toSnapshot(event) };
+      }
+      if (event.phase === phase) return { changed: false, snapshot: this.toSnapshot(event) };
+      if (phase === 'debating') this.captureInitialSnapshot(event);
+      event.phase = phase;
+      this.touch(event);
+      return { changed: true, snapshot: this.toSnapshot(event) };
+    });
+    if (outcome.changed) this.notify(eventId, 'stage:changed', { phase }, outcome.snapshot);
+    return outcome.snapshot;
   }
 
   async configureEvent(eventId: string, input: { topic: string }): Promise<EventSnapshot> {
@@ -385,45 +519,79 @@ export class DebateService {
     return outcome.snapshot;
   }
 
-  async sendBarrage(eventId: string, token: string, rawContent: string): Promise<{ barrage: BarrageRecord; snapshot: EventSnapshot }> {
+  validateBarrageInput(rawContent: string, rawClientMessageId?: string): ValidatedBarrageInput {
     const content = rawContent.trim();
-    assertDomain(content.length >= 1 && content.length <= 80, 'INVALID_BARRAGE', '弹幕需为 1–80 个字符');
-    const normalized = content.toLowerCase().replace(/\s+/g, '');
+    const contentLength = Array.from(content).length;
+    assertDomain(contentLength >= 1 && contentLength <= 80, 'INVALID_BARRAGE', '弹幕需为 1–80 个字符');
+    const normalized = this.normalizeModerationText(content);
     assertDomain(
-      !this.sensitiveWords.some((word) => normalized.includes(word.replace(/\s+/g, ''))),
+      !this.sensitiveWords.some((word) => normalized.includes(this.normalizeModerationText(word))),
       'BARRAGE_SENSITIVE',
       '弹幕包含不适合现场展示的内容',
       422,
     );
+    const clientMessageId = rawClientMessageId?.trim() || randomUUID();
+    assertDomain(
+      clientMessageId.length >= 8 && clientMessageId.length <= 128,
+      'INVALID_IDEMPOTENCY_KEY',
+      '弹幕请求标识无效',
+    );
+    return { content, clientMessageId };
+  }
+
+  async submitBarrage(
+    eventId: string,
+    providedToken: string | undefined,
+    rawContent: string,
+    rawClientMessageId?: string,
+  ): Promise<BarrageMutationResult & { token: string; participant: PublicParticipant }> {
+    const input = this.validateBarrageInput(rawContent, rawClientMessageId);
+    const token = this.normalizeToken(providedToken);
+    const outcome = await this.repository.withEvent(eventId, (event) => {
+      assertDomain(event.phase !== 'ended', 'BARRAGE_CLOSED', '活动已结束，弹幕已关闭', 409);
+      let participant = event.participantsByToken.get(token);
+      let participantCreated = false;
+      if (!participant) {
+        participant = this.buildParticipant(event, token);
+        participantCreated = true;
+      }
+      const mutation = this.appendBarrage(event, participant, input);
+      if (participantCreated) this.storeParticipant(event, participant, false);
+      const eligibleForConversion = this.isParticipantEligible(event, participant.id);
+      return {
+        ...mutation,
+        participantCreated,
+        participant: this.toPublicParticipant(participant, eligibleForConversion),
+        snapshot: this.toSnapshot(event),
+      };
+    });
+    if (outcome.participantCreated) {
+      this.notify(eventId, 'participant:joined', outcome.participant, outcome.snapshot);
+    }
+    if (outcome.created) this.notify(eventId, 'barrage:created', outcome.barrage, outcome.snapshot);
+    return {
+      token,
+      participant: outcome.participant,
+      barrage: outcome.barrage,
+      snapshot: outcome.snapshot,
+      created: outcome.created,
+    };
+  }
+
+  async sendBarrage(
+    eventId: string,
+    token: string,
+    rawContent: string,
+    rawClientMessageId?: string,
+  ): Promise<BarrageMutationResult> {
+    const input = this.validateBarrageInput(rawContent, rawClientMessageId);
     const outcome = await this.repository.withEvent(eventId, (event) => {
       assertDomain(event.phase !== 'ended', 'BARRAGE_CLOSED', '活动已结束，弹幕已关闭', 409);
       const participant = this.requireParticipant(event, token);
-      assertDomain(!participant.muted, 'PARTICIPANT_MUTED', '你已被主持人禁言', 403);
-      const nowMs = this.clock.now().getTime();
-      participant.barrageTimestamps = participant.barrageTimestamps.filter(
-        (timestamp) => nowMs - timestamp < this.barrageWindowMs,
-      );
-      assertDomain(
-        participant.barrageTimestamps.length < this.barrageLimit,
-        'BARRAGE_RATE_LIMITED',
-        '弹幕发送太快，请稍后再试',
-        429,
-      );
-      participant.barrageTimestamps.push(nowMs);
-      const barrage: BarrageRecord = {
-        id: randomUUID(),
-        participantId: participant.id,
-        nickname: participant.nickname,
-        content,
-        side: participant.currentStance === 'uncommitted' ? null : participant.currentStance,
-        createdAt: nowIso(this.clock),
-        deletedAt: null,
-      };
-      event.barrages.push(barrage);
-      this.touch(event);
-      return { barrage: { ...barrage }, snapshot: this.toSnapshot(event) };
+      const mutation = this.appendBarrage(event, participant, input);
+      return { ...mutation, snapshot: this.toSnapshot(event) };
     });
-    this.notify(eventId, 'barrage:created', outcome.barrage, outcome.snapshot);
+    if (outcome.created) this.notify(eventId, 'barrage:created', outcome.barrage, outcome.snapshot);
     return outcome;
   }
 
@@ -536,6 +704,18 @@ export class DebateService {
     return snapshot;
   }
 
+  private async withActivityLock<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.activityTail.then(operation, operation);
+    this.activityTail = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  private assertActivitySwitchAllowed(event: EventRecord | null): void {
+    if (!event) return;
+    assertDomain(!event.activeRoundId, 'ACTIVITY_SWITCH_LOCKED', '请先结束当前发言轮次再切换活动', 409);
+    assertDomain(event.phase !== 'ending_countdown', 'ACTIVITY_SWITCH_LOCKED', '请先完成或撤销锁票倒计时再切换活动', 409);
+  }
+
   private async mutateStage(
     eventId: string,
     target: EventPhase,
@@ -548,6 +728,19 @@ export class DebateService {
     });
     this.notify(eventId, 'stage:changed', { phase: target }, snapshot);
     return snapshot;
+  }
+
+  private captureInitialSnapshot(event: EventRecord): void {
+    assertDomain(!event.initialSnapshot, 'INITIAL_SNAPSHOT_LOCKED', '初始票快照已锁定', 409);
+    const baselineByParticipantId = new Map<string, CurrentStance>();
+    for (const participant of event.participantsByToken.values()) {
+      baselineByParticipantId.set(participant.id, participant.currentStance);
+    }
+    event.initialSnapshot = {
+      lockedAt: nowIso(this.clock),
+      counts: this.counts(event),
+      baselineByParticipantId,
+    };
   }
 
   private scheduleFinalization(eventId: string): void {
@@ -578,6 +771,106 @@ export class DebateService {
     return normalized;
   }
 
+  private normalizeModerationText(value: string): string {
+    return value
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[\s\p{P}\p{S}\u200B-\u200D\uFEFF]+/gu, '');
+  }
+
+  private createParticipant(event: EventRecord, token: string): ParticipantRecord {
+    const participant = this.buildParticipant(event, token);
+    this.storeParticipant(event, participant, true);
+    return participant;
+  }
+
+  private buildParticipant(event: EventRecord, token: string): ParticipantRecord {
+    const joinedAt = nowIso(this.clock);
+    return {
+      id: randomUUID(),
+      token,
+      nickname: this.makeNickname(event.participantsByToken.size),
+      currentStance: 'uncommitted',
+      joinedAt,
+      joinedAfterInitialLock: event.initialSnapshot !== null,
+      muted: false,
+      connectionIds: new Set(),
+      lastSeenAt: joinedAt,
+      barrageTimestamps: [],
+    };
+  }
+
+  private storeParticipant(event: EventRecord, participant: ParticipantRecord, touch: boolean): void {
+    event.participantsByToken.set(participant.token, participant);
+    event.participantsById.set(participant.id, participant);
+    if (touch) this.touch(event);
+  }
+
+  private appendBarrage(
+    event: EventRecord,
+    participant: ParticipantRecord,
+    input: ValidatedBarrageInput,
+  ): { barrage: BarrageRecord; created: boolean } {
+    const nowMs = this.clock.now().getTime();
+    this.pruneBarrageIdempotency(event, nowMs);
+    const storageKey = `${participant.id}:${input.clientMessageId}`;
+    const existing = event.barrageIdempotency.get(storageKey);
+    if (existing) {
+      assertDomain(
+        existing.content === input.content,
+        'IDEMPOTENCY_CONFLICT',
+        '同一弹幕请求标识不能用于不同内容',
+        409,
+      );
+      const barrage = event.barrages.find((item) => item.id === existing.barrageId);
+      if (barrage) return { barrage: { ...barrage }, created: false };
+      event.barrageIdempotency.delete(storageKey);
+    }
+
+    assertDomain(!participant.muted, 'PARTICIPANT_MUTED', '你已被主持人禁言', 403);
+    const recentTimestamps = participant.barrageTimestamps.filter(
+      (timestamp) => nowMs - timestamp < this.barrageWindowMs,
+    );
+    assertDomain(
+      recentTimestamps.length < this.barrageLimit,
+      'BARRAGE_RATE_LIMITED',
+      '弹幕发送太快，请稍后再试',
+      429,
+    );
+
+    const barrage: BarrageRecord = {
+      id: randomUUID(),
+      participantId: participant.id,
+      nickname: participant.nickname,
+      content: input.content,
+      side: participant.currentStance === 'uncommitted' ? null : participant.currentStance,
+      createdAt: nowIso(this.clock),
+      deletedAt: null,
+    };
+    participant.barrageTimestamps = [...recentTimestamps, nowMs];
+    event.barrages.push(barrage);
+    while (event.barrageIdempotency.size >= this.barrageIdempotencyLimit) {
+      const oldestKey = event.barrageIdempotency.keys().next().value as string | undefined;
+      if (!oldestKey) break;
+      event.barrageIdempotency.delete(oldestKey);
+    }
+    event.barrageIdempotency.set(storageKey, {
+      content: input.content,
+      barrageId: barrage.id,
+      createdAtMs: nowMs,
+    });
+    this.touch(event);
+    return { barrage: { ...barrage }, created: true };
+  }
+
+  private pruneBarrageIdempotency(event: EventRecord, nowMs: number): void {
+    for (const [key, record] of event.barrageIdempotency) {
+      if (nowMs - record.createdAtMs > this.barrageIdempotencyTtlMs) {
+        event.barrageIdempotency.delete(key);
+      }
+    }
+  }
+
   private requireParticipant(event: EventRecord, token: string): ParticipantRecord {
     const participant = event.participantsByToken.get(token.trim());
     if (!participant) throw new DomainError('PARTICIPANT_NOT_FOUND', '请先加入当前活动', 404);
@@ -592,6 +885,11 @@ export class DebateService {
         return initial === 'affirmative' || initial === 'negative';
       },
     );
+  }
+
+  private isParticipantEligible(event: EventRecord, participantId: string): boolean {
+    const initial = event.initialSnapshot?.baselineByParticipantId.get(participantId);
+    return initial === 'affirmative' || initial === 'negative';
   }
 
   private touch(event: EventRecord): void {
@@ -696,6 +994,23 @@ export class DebateService {
             delta: { ...round.snapshot.delta },
           }
         : null,
+    };
+  }
+
+  private toEventSummary(event: EventRecord, isCurrent: boolean): EventSummary {
+    return {
+      id: event.id,
+      title: event.title,
+      topic: event.topic,
+      phase: event.phase,
+      stage: eventPhaseToLiveStage(event.phase),
+      createdAt: event.createdAt,
+      updatedAt: event.updatedAt,
+      participantCount: event.participantsByToken.size,
+      onlineCount: [...event.participantsByToken.values()].filter(
+        (participant) => participant.connectionIds.size > 0,
+      ).length,
+      isCurrent,
     };
   }
 

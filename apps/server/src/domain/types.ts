@@ -4,6 +4,26 @@ export type Stance = CommittedStance;
 export type CurrentStance = SharedStance;
 export type EventPhase = ActivityPhase;
 export type Winner = Stance | 'draw';
+export type LiveEventStage = 'lobby' | 'opening' | 'initial' | 'debate' | 'ending' | 'result' | 'closed';
+
+export function eventPhaseToLiveStage(phase: EventPhase): LiveEventStage {
+  switch (phase) {
+    case 'opening':
+      return 'opening';
+    case 'initial_voting':
+      return 'initial';
+    case 'debating':
+      return 'debate';
+    case 'ending_countdown':
+      return 'ending';
+    case 'result_reveal':
+      return 'result';
+    case 'ended':
+      return 'closed';
+    default:
+      return 'lobby';
+  }
+}
 
 export interface Counts {
   affirmative: number;
@@ -102,6 +122,12 @@ export interface IdempotencyRecord {
   result: VoteResult;
 }
 
+export interface BarrageIdempotencyRecord {
+  content: string;
+  barrageId: string;
+  createdAtMs: number;
+}
+
 export interface EventRecord {
   id: string;
   title: string;
@@ -115,6 +141,7 @@ export interface EventRecord {
   participantsByToken: Map<string, ParticipantRecord>;
   participantsById: Map<string, ParticipantRecord>;
   idempotency: Map<string, IdempotencyRecord>;
+  barrageIdempotency: Map<string, BarrageIdempotencyRecord>;
   initialSnapshot: InitialSnapshot | null;
   rounds: RoundRecord[];
   activeRoundId: string | null;
@@ -122,6 +149,19 @@ export interface EventRecord {
   barrages: BarrageRecord[];
   ending: EndingState | null;
   finalResult: FinalResult | null;
+}
+
+export interface EventSummary {
+  id: string;
+  title: string;
+  topic: string;
+  phase: EventPhase;
+  stage: LiveEventStage;
+  createdAt: string;
+  updatedAt: string;
+  participantCount: number;
+  onlineCount: number;
+  isCurrent: boolean;
 }
 
 export interface PublicParticipant {

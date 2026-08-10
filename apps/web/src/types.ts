@@ -2,7 +2,7 @@ export type Stage = 'lobby' | 'opening' | 'initial' | 'debate' | 'ending' | 'res
 
 export type Stance = 'affirmative' | 'negative' | 'undecided';
 
-export type ConnectionMode = 'connecting' | 'live' | 'demo';
+export type ConnectionMode = 'connecting' | 'live' | 'offline' | 'demo';
 
 export type Side = Exclude<Stance, 'undecided'>;
 
@@ -14,6 +14,33 @@ export interface EventInfo {
   joinCode: string;
   stage: Stage;
   lockEndsAt: string | null;
+}
+
+export interface HostEventSummary {
+  id: string;
+  title: string;
+  topic: string;
+  stage: Stage;
+  phase: string;
+  createdAt: string;
+  updatedAt: string;
+  participantCount: number;
+  onlineCount: number;
+  isCurrent: boolean;
+}
+
+export interface HostEventCollection {
+  currentEventId: string;
+  events: HostEventSummary[];
+}
+
+export interface HostEventMutation extends HostEventCollection {
+  snapshot: LiveSnapshot;
+}
+
+export interface CreateHostEventInput {
+  title: string;
+  topic: string;
 }
 
 export interface Counts {
@@ -81,17 +108,19 @@ export interface LiveSnapshot {
 }
 
 export interface LiveActions {
-  setStage: (stage: Stage) => Promise<void>;
+  setStage: (stage: Stage) => Promise<boolean>;
+  activateEvent: (eventId: string) => Promise<boolean>;
+  createEvent: (input: CreateHostEventInput) => Promise<boolean>;
   configureEvent: (topic: string) => Promise<void>;
   changeStance: (stance: Side) => Promise<void>;
-  sendBarrage: (content: string) => Promise<void>;
+  sendBarrage: (content: string) => Promise<boolean>;
   deleteBarrage: (id: string) => Promise<void>;
   banAudience: (nickname: string) => Promise<void>;
   startRound: (speaker: string, side: Side) => Promise<void>;
   configureSpeakers: (speakers: Speaker[]) => Promise<void>;
   endRound: () => Promise<void>;
-  beginEnding: () => Promise<void>;
-  undoEnding: () => Promise<void>;
-  finalize: () => Promise<void>;
-  closeEvent: () => Promise<void>;
+  beginEnding: () => Promise<boolean>;
+  undoEnding: () => Promise<boolean>;
+  finalize: () => Promise<boolean>;
+  closeEvent: () => Promise<boolean>;
 }

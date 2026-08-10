@@ -39,11 +39,20 @@ describe('Fastify and Socket.IO integration', () => {
     });
     expect(unauthorized.statusCode).toBe(401);
 
-    const opening = await app.inject({
+    const missingVersion = await app.inject({
       method: 'PATCH',
       url: '/api/events/demo/stage',
       headers: HOST_HEADERS,
       payload: { stage: 'opening' },
+    });
+    expect(missingVersion.statusCode).toBe(400);
+    expect(missingVersion.json().error.code).toBe('INVALID_EXPECTED_VERSION');
+
+    const opening = await app.inject({
+      method: 'PATCH',
+      url: '/api/events/demo/stage',
+      headers: HOST_HEADERS,
+      payload: { stage: 'opening', expectedVersion: await hostEventVersion(app, 'demo') },
     });
     expect(opening.json().snapshot.event.stage).toBe('opening');
 
@@ -51,7 +60,7 @@ describe('Fastify and Socket.IO integration', () => {
       method: 'PATCH',
       url: '/api/events/demo/stage',
       headers: HOST_HEADERS,
-      payload: { stage: 'initial' },
+      payload: { stage: 'initial', expectedVersion: await hostEventVersion(app, 'demo') },
     });
     expect(opened.json().snapshot.event.stage).toBe('initial');
 
@@ -103,7 +112,7 @@ describe('Fastify and Socket.IO integration', () => {
       method: 'PATCH',
       url: '/api/events/demo/stage',
       headers: HOST_HEADERS,
-      payload: { stage: 'opening' },
+      payload: { stage: 'opening', expectedVersion: await hostEventVersion(app, 'demo') },
     });
     await openingChanged;
     const stageChanged = waitForEvent(client, 'stage:changed');
@@ -111,7 +120,7 @@ describe('Fastify and Socket.IO integration', () => {
       method: 'PATCH',
       url: '/api/events/demo/stage',
       headers: HOST_HEADERS,
-      payload: { stage: 'initial' },
+      payload: { stage: 'initial', expectedVersion: await hostEventVersion(app, 'demo') },
     });
     expect(response.statusCode).toBe(200);
 
@@ -147,4 +156,13 @@ function waitForEvent(socket: ClientSocket, eventName: string): Promise<unknown>
     };
     socket.once(eventName, onEvent);
   });
+}
+
+async function hostEventVersion(app: Awaited<ReturnType<typeof buildServer>>['app'], eventId: string): Promise<number> {
+  const response = await app.inject({
+    method: 'GET',
+    url: `/api/host/events/${eventId}`,
+    headers: HOST_HEADERS,
+  });
+  return response.json().snapshot.version as number;
 }

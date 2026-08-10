@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getMockSnapshot } from '../data/mock';
-import { getDeviceToken, liveApi } from '../lib/api';
+import {
+  ApiError,
+  getDeviceToken,
+  isConnectionError,
+  liveApi,
+  makeClientMessageId,
+} from '../lib/api';
+import { reconcileLiveSnapshot } from '../lib/liveSnapshot';
 import { createLiveSocket } from '../lib/socket';
 import { useI18n } from '../i18n/I18nProvider';
+import type { MessageKey } from '../i18n/messages';
 import type {
-  Barrage,
   ConnectionMode,
+  HostEventCollection,
+  HostEventSummary,
   LiveActions,
   LiveSnapshot,
   Side,
@@ -17,6 +26,21 @@ type ClientRole = 'screen' | 'audience' | 'host';
 
 const STANCE_KEY = 'live-debate-current-stance';
 
+const API_ERROR_KEYS: Partial<Record<string, MessageKey>> = {
+  HOST_UNAUTHORIZED: 'error.hostUnauthorized',
+  EVENT_NOT_FOUND: 'error.eventNotFound',
+  ACTIVITY_SWITCH_LOCKED: 'error.activitySwitchLocked',
+  EVENT_VERSION_CONFLICT: 'error.eventVersionConflict',
+  BARRAGE_SENSITIVE: 'error.barrageSensitive',
+  INVALID_BARRAGE: 'error.barrageInvalid',
+  BARRAGE_CLOSED: 'error.barrageClosed',
+  PARTICIPANT_MUTED: 'error.participantMuted',
+  BARRAGE_RATE_LIMITED: 'error.barrageRateLimited',
+  IDEMPOTENCY_CONFLICT: 'error.idempotencyConflict',
+  ACTIVE_ROUND_EXISTS: 'error.activeRound',
+  INVALID_PHASE_TRANSITION: 'error.invalidPhase',
+};
+
 function stageFromQuery(fallback: Stage): Stage {
   const value = new URLSearchParams(window.location.search).get('stage');
   return ['lobby', 'opening', 'initial', 'debate', 'ending', 'result', 'closed'].includes(value ?? '')
@@ -27,21 +51,6 @@ function stageFromQuery(fallback: Stage): Stage {
 function defaultStage(role: ClientRole): Stage {
   if (role === 'audience') return 'initial';
   return 'debate';
-}
-
-function mergeSnapshot(next: LiveSnapshot, current: LiveSnapshot): LiveSnapshot {
-  return {
-    ...current,
-    ...next,
-    event: { ...current.event, ...next.event },
-    counts: { ...current.counts, ...next.counts },
-    conversion: { ...current.conversion, ...next.conversion },
-    barrages: Array.isArray(next.barrages) ? next.barrages : current.barrages,
-    speakers: Array.isArray(next.speakers) ? next.speakers : current.speakers,
-    audience: next.audience ? { ...current.audience, ...next.audience } : current.audience,
-    round: next.round === undefined ? current.round : next.round,
-    result: next.result === undefined ? current.result : next.result,
-  };
 }
 
 function withRememberedStance(snapshot: LiveSnapshot): LiveSnapshot {
@@ -70,6 +79,11 @@ export function useLiveEvent(role: ClientRole): {
   snapshot: LiveSnapshot;
   connection: ConnectionMode;
   notice: string | null;
+  hostEvents: HostEventSummary[];
+  currentEventId: string;
+  activityPending: boolean;
+  hasAuthoritativeSnapshot: boolean;
+  hostEmpty: boolean;
   actions: LiveActions;
 } {
   const { stanceLabel, t } = useI18n();
@@ -80,63 +94,140 @@ export function useLiveEvent(role: ClientRole): {
   const [snapshot, setSnapshot] = useState<LiveSnapshot>(initial);
   const [connection, setConnection] = useState<ConnectionMode>('connecting');
   const [notice, setNotice] = useState<string | null>(null);
+  const [hostEvents, setHostEvents] = useState<HostEventSummary[]>([]);
+  const [currentEventId, setCurrentEventId] = useState(initial.event.id);
+  const [activityPending, setActivityPending] = useState(false);
+  const [hasAuthoritativeSnapshot, setHasAuthoritativeSnapshot] = useState(false);
+  const [hostEmpty, setHostEmpty] = useState(false);
   const snapshotRef = useRef(snapshot);
+  const mutationIdRef = useRef(0);
+  const refreshGenerationRef = useRef(0);
+  const activityEpochRef = useRef(0);
+  const activityMutationRef = useRef(0);
+  const stanceAttemptRef = useRef(0);
+  const stancePendingRef = useRef(false);
+  const barrageAttemptRef = useRef<{ eventId: string; content: string; id: string } | null>(null);
 
   useEffect(() => {
     snapshotRef.current = snapshot;
   }, [snapshot]);
 
-  const accept = useCallback((incoming: LiveSnapshot) => {
-    setSnapshot((current) => mergeSnapshot(incoming, current));
+  const errorMessage = useCallback((error: unknown): string => {
+    if (error instanceof ApiError) {
+      const key = error.code ? API_ERROR_KEYS[error.code] : undefined;
+      if (key) return t(key);
+      if (error.status === 401 || error.status === 403) return t('error.hostUnauthorized');
+      return t('error.operationFailed');
+    }
+    if (error instanceof DOMException && error.name === 'AbortError') return t('error.timeout');
+    if (error instanceof TypeError) return t('error.connection');
+    if (error instanceof Error && error.message) return error.message;
+    return t('error.operationFailed');
+  }, [t]);
+
+  const accept = useCallback((incoming: LiveSnapshot, allowEventChange = false) => {
+    const current = snapshotRef.current;
+    const reconciled = reconcileLiveSnapshot(incoming, current, allowEventChange);
+    if (reconciled === current) return false;
+    snapshotRef.current = reconciled;
+    setSnapshot(reconciled);
+    setHasAuthoritativeSnapshot(true);
+    if (role === 'host') {
+      setHostEvents((events) => events.map((event) =>
+        event.id === incoming.event.id
+          ? {
+              ...event,
+              title: incoming.event.seriesName,
+              topic: incoming.event.title,
+              stage: incoming.event.stage,
+              participantCount: incoming.counts.affirmative + incoming.counts.negative + incoming.counts.undecided,
+              onlineCount: incoming.counts.online,
+            }
+          : event,
+      ));
+    }
+    return true;
+  }, [role]);
+
+  const acceptAuthoritative = useCallback((incoming: LiveSnapshot) => {
+    if (snapshotRef.current.event.id !== incoming.event.id) {
+      activityEpochRef.current += 1;
+      mutationIdRef.current += 1;
+      refreshGenerationRef.current += 1;
+      barrageAttemptRef.current = null;
+      stanceAttemptRef.current += 1;
+      stancePendingRef.current = false;
+    }
+    return accept(incoming, true);
+  }, [accept]);
+
+  const acceptHostCollection = useCallback((collection: HostEventCollection) => {
+    setHostEvents(collection.events);
+    setHostEmpty(!collection.currentEventId);
+    if (collection.currentEventId) setCurrentEventId(collection.currentEventId);
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (expectedEventId?: string | null) => {
+    const generation = ++refreshGenerationRef.current;
     try {
-      const current = await liveApi.getCurrent();
+      let current: LiveSnapshot | null;
+      let collection: HostEventCollection | null = null;
+      if (role === 'host') {
+        collection = await liveApi.getHostEvents();
+        if (generation !== refreshGenerationRef.current) return;
+        const selectedEventId = expectedEventId || collection.currentEventId;
+        if (!selectedEventId) {
+          acceptHostCollection(collection);
+          setConnection('live');
+          return;
+        }
+        if (expectedEventId && collection.currentEventId !== expectedEventId) return;
+        current = await liveApi.getHostEvent(selectedEventId);
+      } else {
+        current = await (role === 'screen' ? liveApi.getCurrentView() : liveApi.getCurrent());
+      }
+      if (generation !== refreshGenerationRef.current) return;
+      if (expectedEventId && current?.event.id !== expectedEventId) return;
       if (current) {
-        accept(current);
+        acceptAuthoritative(current);
+        if (role === 'host') setCurrentEventId(current.event.id);
         setConnection('live');
       }
-    } catch {
-      setConnection('demo');
+      if (collection) acceptHostCollection(collection);
+    } catch (error) {
+      if (generation !== refreshGenerationRef.current) return;
+      setConnection('offline');
+      if (role === 'host') setNotice(errorMessage(error));
     }
-  }, [accept]);
+  }, [acceptAuthoritative, acceptHostCollection, errorMessage, role]);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('mock') === '1') {
       setConnection('demo');
+      setHasAuthoritativeSnapshot(true);
       return;
     }
     let active = true;
-    void liveApi
-      .getCurrent()
-      .then((current) => {
-        if (!active) return;
-        if (current) {
-          accept(current);
-          setConnection('live');
-        } else {
-          setConnection('demo');
-        }
-      })
-      .catch(() => {
-        if (active) setConnection('demo');
-      });
+    void refresh();
 
-    const socket = createLiveSocket(getDeviceToken(), {
+    const socket = createLiveSocket(getDeviceToken(), role, snapshot.event.id, {
       onSnapshot: (next) => {
         if (!active) return;
+        if (next.event.id !== snapshotRef.current.event.id) return;
         accept(next);
         setConnection('live');
       },
       onConnected: () => {
-        if (active) setConnection('live');
+        if (active) void refresh();
       },
       onDisconnected: () => {
-        if (active) setConnection('demo');
+        if (active) setConnection('offline');
       },
       onActivity: () => {
         if (active) void refresh();
+      },
+      onActivityActivated: (eventId) => {
+        if (active) void refresh(eventId);
       },
     });
     socket.connect();
@@ -145,7 +236,7 @@ export function useLiveEvent(role: ClientRole): {
       active = false;
       socket.disconnect();
     };
-  }, [accept, refresh]);
+  }, [accept, refresh, role, snapshot.event.id]);
 
   useEffect(() => {
     if (!notice) return;
@@ -153,26 +244,45 @@ export function useLiveEvent(role: ClientRole): {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  const isCurrentOperation = useCallback((eventId: string, epoch: number) => (
+    snapshotRef.current.event.id === eventId && activityEpochRef.current === epoch
+  ), []);
+
   const mutate = useCallback(
     async (
       optimistic: (current: LiveSnapshot) => LiveSnapshot,
       remote: (current: LiveSnapshot) => Promise<LiveSnapshot | null>,
       successMessage?: string,
-    ) => {
+    ): Promise<boolean> => {
+      const mutationId = ++mutationIdRef.current;
       const before = snapshotRef.current;
+      const eventId = before.event.id;
+      const activityEpoch = activityEpochRef.current;
       const optimisticValue = optimistic(before);
       setSnapshot(optimisticValue);
       snapshotRef.current = optimisticValue;
       try {
         const incoming = await remote(before);
+        if (!isCurrentOperation(eventId, activityEpoch)) return false;
         if (incoming) accept(incoming);
         if (successMessage) setNotice(successMessage);
-      } catch {
-        setConnection('demo');
-        if (successMessage) setNotice(`${successMessage}${t('notice.demoSuffix')}`);
+        return true;
+      } catch (error) {
+        if (!isCurrentOperation(eventId, activityEpoch)) return false;
+        if (
+          mutationIdRef.current === mutationId &&
+          snapshotRef.current === optimisticValue &&
+          snapshotRef.current.event.id === before.event.id
+        ) {
+          snapshotRef.current = before;
+          setSnapshot(before);
+        }
+        if (isConnectionError(error)) setConnection('offline');
+        setNotice(errorMessage(error));
+        return false;
       }
     },
-    [accept, t],
+    [accept, errorMessage, isCurrentOperation],
   );
 
   const synchronizeConfiguration = useCallback(
@@ -182,38 +292,101 @@ export function useLiveEvent(role: ClientRole): {
       failureMessage: string,
     ) => {
       const before = snapshotRef.current;
+      const eventId = before.event.id;
+      const activityEpoch = activityEpochRef.current;
       try {
         const incoming = await remote(before);
         if (!incoming) throw new Error('Missing synchronized snapshot');
+        if (!isCurrentOperation(eventId, activityEpoch)) return;
         accept(incoming);
         setNotice(successMessage);
       } catch (error) {
-        setConnection('demo');
-        setNotice(failureMessage);
+        if (!isCurrentOperation(eventId, activityEpoch)) return;
+        if (isConnectionError(error)) setConnection('offline');
+        setNotice(errorMessage(error) || failureMessage);
         throw error;
       }
     },
-    [accept],
+    [accept, errorMessage, isCurrentOperation],
   );
 
   const actions = useMemo<LiveActions>(
     () => ({
-      setStage: async (stage) => {
-        await mutate(
-          (current) => {
-            const mock = getMockSnapshot(stage);
-            return {
-              ...current,
-              event: { ...current.event, stage, lockEndsAt: mock.event.lockEndsAt },
-              counts: mock.counts,
-              round: mock.round,
-              result: mock.result,
-              version: current.version + 1,
-            };
-          },
-          (current) => liveApi.setStage(current.event.id, stage),
-        );
+      activateEvent: async (eventId) => {
+        if (role !== 'host' || !eventId || eventId === currentEventId) return true;
+        const requestId = ++activityMutationRef.current;
+        const startedAtEpoch = activityEpochRef.current;
+        setActivityPending(true);
+        try {
+          const response = await liveApi.activateHostEvent(eventId);
+          if (requestId !== activityMutationRef.current) return false;
+          if (
+            activityEpochRef.current !== startedAtEpoch &&
+            snapshotRef.current.event.id !== response.snapshot.event.id
+          ) return false;
+          acceptHostCollection(response);
+          acceptAuthoritative(response.snapshot);
+          setCurrentEventId(response.currentEventId || response.snapshot.event.id);
+          setConnection('live');
+          setNotice(t('notice.activitySwitched', { title: response.snapshot.event.seriesName }));
+          return true;
+        } catch (error) {
+          if (requestId !== activityMutationRef.current) return false;
+          if (activityEpochRef.current !== startedAtEpoch) {
+            return snapshotRef.current.event.id === eventId;
+          }
+          if (isConnectionError(error)) setConnection('offline');
+          setNotice(errorMessage(error));
+          return false;
+        } finally {
+          if (requestId === activityMutationRef.current) setActivityPending(false);
+        }
       },
+
+      createEvent: async (input) => {
+        if (role !== 'host') return false;
+        const title = input.title.trim();
+        const topic = input.topic.trim();
+        if (!title || topic.length < 4) {
+          setNotice(t('host.activity.validation'));
+          return false;
+        }
+        const requestId = ++activityMutationRef.current;
+        const startedAtEpoch = activityEpochRef.current;
+        setActivityPending(true);
+        try {
+          const created = await liveApi.createHostEvent({ title, topic });
+          if (requestId !== activityMutationRef.current) return false;
+          if (
+            activityEpochRef.current !== startedAtEpoch &&
+            snapshotRef.current.event.id !== created.snapshot.event.id
+          ) return false;
+          acceptHostCollection(created);
+          acceptAuthoritative(created.snapshot);
+          setCurrentEventId(created.currentEventId || created.snapshot.event.id);
+          setConnection('live');
+          setNotice(t('notice.activityCreated', { title: created.snapshot.event.seriesName }));
+          return true;
+        } catch (error) {
+          if (requestId !== activityMutationRef.current) return false;
+          if (activityEpochRef.current !== startedAtEpoch) {
+            return snapshotRef.current.event.seriesName === title && snapshotRef.current.event.title === topic;
+          }
+          if (isConnectionError(error)) setConnection('offline');
+          setNotice(errorMessage(error));
+          return false;
+        } finally {
+          if (requestId === activityMutationRef.current) setActivityPending(false);
+        }
+      },
+
+      setStage: async (stage) => mutate(
+          (current) => ({
+            ...current,
+            event: { ...current.event, stage, lockEndsAt: null },
+          }),
+          (current) => liveApi.setStage(current.event.id, stage, current.version),
+        ),
 
       configureEvent: async (topic) => {
         const clean = topic.trim().slice(0, 120);
@@ -226,50 +399,62 @@ export function useLiveEvent(role: ClientRole): {
       },
 
       changeStance: async (target) => {
+        const eventId = snapshotRef.current.event.id;
+        const activityEpoch = activityEpochRef.current;
         const previous = snapshotRef.current.audience.stance;
-        if (previous === target) return;
-        window.localStorage.setItem(STANCE_KEY, target);
-        await mutate(
-          (current) => {
-            const counts = { ...current.counts };
-            if (previous === 'affirmative') counts.affirmative = Math.max(0, counts.affirmative - 1);
-            if (previous === 'negative') counts.negative = Math.max(0, counts.negative - 1);
-            if (previous === 'undecided') counts.undecided = Math.max(0, counts.undecided - 1);
-            counts[target] += 1;
-            return {
-              ...current,
-              counts,
-              audience: { ...current.audience, stance: target },
-              version: current.version + 1,
-            };
-          },
-          (current) => liveApi.changeStance(current.event.id, target),
-          t('notice.stanceChanged', { side: stanceLabel(target) }),
-        );
+        if (previous === target || stancePendingRef.current) return;
+        const attempt = ++stanceAttemptRef.current;
+        stancePendingRef.current = true;
+        try {
+          window.localStorage.setItem(STANCE_KEY, target);
+          const changed = await mutate(
+            (current) => {
+              const counts = { ...current.counts };
+              if (previous === 'affirmative') counts.affirmative = Math.max(0, counts.affirmative - 1);
+              if (previous === 'negative') counts.negative = Math.max(0, counts.negative - 1);
+              if (previous === 'undecided') counts.undecided = Math.max(0, counts.undecided - 1);
+              counts[target] += 1;
+              return {
+                ...current,
+                counts,
+                audience: { ...current.audience, stance: target },
+              };
+            },
+            (current) => liveApi.changeStance(current.event.id, target),
+            t('notice.stanceChanged', { side: stanceLabel(target) }),
+          );
+          if (!changed && isCurrentOperation(eventId, activityEpoch)) {
+            window.localStorage.setItem(STANCE_KEY, previous);
+          }
+        } finally {
+          if (stanceAttemptRef.current === attempt) stancePendingRef.current = false;
+        }
       },
 
       sendBarrage: async (content) => {
         const clean = content.trim().slice(0, 80);
-        if (!clean) return;
-        await mutate(
-          (current) => {
-            const barrage: Barrage = {
-              id: `local-${Date.now()}`,
-              nickname: current.audience.nickname,
-              content: clean,
-              side: current.audience.stance === 'undecided' ? null : current.audience.stance,
-              createdAt: new Date().toISOString(),
-              status: 'visible',
-            };
-            return {
-              ...current,
-              barrages: [...current.barrages, barrage].slice(-24),
-              version: current.version + 1,
-            };
-          },
-          (current) => liveApi.sendBarrage(current.event.id, clean),
-          t('notice.barrageSent'),
-        );
+        if (!clean) return false;
+        const current = snapshotRef.current;
+        const activityEpoch = activityEpochRef.current;
+        const existingAttempt = barrageAttemptRef.current;
+        const attempt = existingAttempt?.eventId === current.event.id && existingAttempt.content === clean
+          ? existingAttempt
+          : { eventId: current.event.id, content: clean, id: makeClientMessageId() };
+        barrageAttemptRef.current = attempt;
+        try {
+          const incoming = await liveApi.sendBarrage(current.event.id, clean, attempt.id);
+          if (!incoming) throw new Error(t('notice.barrageSyncFailed'));
+          if (!isCurrentOperation(current.event.id, activityEpoch)) return false;
+          accept(incoming);
+          if (barrageAttemptRef.current === attempt) barrageAttemptRef.current = null;
+          setNotice(t('notice.barrageSent'));
+          return true;
+        } catch (error) {
+          if (!isCurrentOperation(current.event.id, activityEpoch)) return false;
+          if (isConnectionError(error)) setConnection('offline');
+          setNotice(errorMessage(error));
+          return false;
+        }
       },
 
       deleteBarrage: async (id) => {
@@ -277,7 +462,6 @@ export function useLiveEvent(role: ClientRole): {
           (current) => ({
             ...current,
             barrages: current.barrages.filter((item) => item.id !== id),
-            version: current.version + 1,
           }),
           (current) => liveApi.deleteBarrage(current.event.id, id),
           t('notice.barrageRemoved'),
@@ -291,7 +475,6 @@ export function useLiveEvent(role: ClientRole): {
             barrages: current.barrages.map((item) =>
               item.nickname === nickname ? { ...item, status: 'hidden' as const } : item,
             ),
-            version: current.version + 1,
           }),
           (current) => liveApi.banAudience(current.event.id, nickname),
           t('notice.audienceMuted', { nickname }),
@@ -312,7 +495,6 @@ export function useLiveEvent(role: ClientRole): {
               startedAt: new Date().toISOString(),
               change: { affirmative: 0, negative: 0 },
             },
-            version: current.version + 1,
           }),
           (current) => liveApi.startRound(current.event.id, speaker, side),
           t('notice.roundStarted'),
@@ -332,15 +514,13 @@ export function useLiveEvent(role: ClientRole): {
           (current) => ({
             ...current,
             round: current.round ? { ...current.round, status: 'complete' } : null,
-            version: current.version + 1,
           }),
           (current) => liveApi.endRound(current.event.id),
           t('notice.roundSaved'),
         );
       },
 
-      beginEnding: async () => {
-        await mutate(
+      beginEnding: async () => mutate(
           (current) => ({
             ...current,
             event: {
@@ -348,50 +528,39 @@ export function useLiveEvent(role: ClientRole): {
               stage: 'ending',
               lockEndsAt: new Date(Date.now() + 10_000).toISOString(),
             },
-            version: current.version + 1,
           }),
           (current) => liveApi.beginEnding(current.event.id),
-        );
-      },
+        ),
 
-      undoEnding: async () => {
-        await mutate(
+      undoEnding: async () => mutate(
           (current) => ({
             ...current,
             event: { ...current.event, stage: 'debate', lockEndsAt: null },
-            version: current.version + 1,
           }),
           (current) => liveApi.undoEnding(current.event.id),
           t('notice.endingUndone'),
-        );
-      },
+        ),
 
-      finalize: async () => {
-        await mutate(
+      finalize: async () => mutate(
           (current) => ({
             ...current,
             event: { ...current.event, stage: 'result', lockEndsAt: null },
             result: resultFor(current),
-            version: current.version + 1,
           }),
           (current) => liveApi.finalize(current.event.id),
-        );
-      },
+        ),
 
-      closeEvent: async () => {
-        await mutate(
+      closeEvent: async () => mutate(
           (current) => ({
             ...current,
             event: { ...current.event, stage: 'closed', lockEndsAt: null },
-            version: current.version + 1,
           }),
           (current) => liveApi.closeEvent(current.event.id),
           t('notice.eventClosed'),
-        );
-      },
+        ),
     }),
-    [mutate, stanceLabel, synchronizeConfiguration, t],
+    [accept, acceptAuthoritative, acceptHostCollection, currentEventId, errorMessage, isCurrentOperation, mutate, role, stanceLabel, synchronizeConfiguration, t],
   );
 
-  return { snapshot, connection, notice, actions };
+  return { snapshot, connection, notice, hostEvents, currentEventId, activityPending, hasAuthoritativeSnapshot, hostEmpty, actions };
 }
