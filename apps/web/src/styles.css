@@ -1877,6 +1877,7 @@ html:lang(en) .screen-app {
 
 .host-unavailable h1 {
   margin: 10px 0;
+  color: #1a1d28;
   font-size: clamp(24px, 4vw, 34px);
 }
 
@@ -1885,6 +1886,30 @@ html:lang(en) .screen-app {
   max-width: 520px;
   color: var(--muted-dark);
   line-height: 1.7;
+}
+
+.host-unavailable--connecting {
+  border-color: rgba(93, 134, 255, 0.22);
+}
+
+.host-unavailable--connecting::before {
+  display: block;
+  width: 26px;
+  height: 26px;
+  margin: 0 auto 18px;
+  border: 3px solid rgba(58, 108, 255, 0.2);
+  border-top-color: #3a6cff;
+  border-radius: 50%;
+  animation: connection-wait 0.9s linear infinite;
+  content: '';
+}
+
+@keyframes connection-wait {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host-unavailable--connecting::before { animation: none; }
 }
 
 .audience-app .host-unavailable .primary-action,

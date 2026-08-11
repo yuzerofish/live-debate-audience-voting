@@ -227,7 +227,7 @@ function ClosedView({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
 
 export function ScreenPage(): JSX.Element {
   const { t } = useI18n();
-  const { snapshot, connection, notice, hasAuthoritativeSnapshot } = useLiveEvent('screen');
+  const { snapshot, connection, notice, hasAuthoritativeSnapshot, retryConnection } = useLiveEvent('screen');
   const searchParams = new URLSearchParams(window.location.search);
   const visual = searchParams.get('visual');
   const visualFixture = visual === 'baseline' || visual === 'live';
@@ -236,11 +236,13 @@ export function ScreenPage(): JSX.Element {
   const debateVisualMode = visual === 'baseline' ? 'baseline' : visual === 'live' ? 'live-preview' : 'production';
   const isMockPreview = searchParams.get('mock') === '1';
   if (!hasAuthoritativeSnapshot && !isMockPreview) {
+    const isUnavailable = connection === 'offline';
     return (
       <StageChrome stage="lobby" connection={connection} venue="" role="screen" roleLabel={t('role.screen')} className="screen-app">
-        <main className="host-main"><section className="host-unavailable" role="status">
-          <h1>{t('error.liveUnavailableTitle')}</h1><p>{notice || t('error.liveUnavailableBody')}</p>
-          <button className="primary-action" type="button" onClick={() => window.location.reload()}>{t('error.retry')}</button>
+        <main className="host-main"><section className={`host-unavailable ${isUnavailable ? '' : 'host-unavailable--connecting'}`} role={isUnavailable ? 'alert' : 'status'}>
+          <h1>{t(isUnavailable ? 'error.liveUnavailableTitle' : 'connection.loadingTitle')}</h1>
+          <p>{notice || t(isUnavailable ? 'error.liveUnavailableBody' : 'connection.loadingBody')}</p>
+          {isUnavailable && <button className="primary-action" type="button" onClick={retryConnection}>{t('error.retry')}</button>}
         </section></main>
       </StageChrome>
     );

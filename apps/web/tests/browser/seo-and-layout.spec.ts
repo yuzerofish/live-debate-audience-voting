@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { getMockSnapshot } from '../../src/data/mock';
 
 const screenshotRoot = resolve(process.cwd(), '../../artifacts/seo-validation');
 const localeStorageKey = 'live-debate-locale';
@@ -171,4 +172,25 @@ test('crawler control files are published for the production subpath', async ({ 
   expect(xml).toContain('https://yusually.it.com/debate-arena/about/');
   expect(xml).not.toContain('/support/');
   expect(xml).not.toContain('/host/');
+});
+
+test('a slow initial snapshot stays in loading state and opens the live screen without a false outage', async ({ page, baseURL }) => {
+  await startInChinese(page);
+  const snapshot = getMockSnapshot('debate');
+  let requestCount = 0;
+  await page.route('**/debate-arena/api/events/current/view', async (route) => {
+    requestCount += 1;
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 2_500));
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json; charset=utf-8',
+      body: JSON.stringify(snapshot),
+    });
+  });
+
+  await page.goto(`${baseURL}?view=screen`, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('.host-unavailable h1')).toHaveText('正在接入现场');
+  await expect(page.getByRole('button', { name: '重新连接' })).toHaveCount(0);
+  await expect(page.locator('.debate-baseline-question h1')).toHaveText(snapshot.event.title, { timeout: 6_000 });
+  expect(requestCount).toBe(1);
 });

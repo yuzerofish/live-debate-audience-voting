@@ -4,6 +4,7 @@ import { ApiError, liveApi } from './api';
 interface LiveSocketHandlers {
   onSnapshot: (snapshot: LiveSnapshot) => void;
   onConnected: () => void;
+  onReconnecting: () => void;
   onDisconnected: () => void;
   onActivity: () => void;
   onActivityActivated: (eventId: string | null) => void;
@@ -13,6 +14,7 @@ type ClientRole = 'screen' | 'audience' | 'host';
 
 export interface LiveConnection {
   connect(): void;
+  retry(): void;
   disconnect(): void;
 }
 
@@ -23,21 +25,20 @@ const POLL_INTERVAL_MS: Record<ClientRole, number> = {
 };
 
 const MAX_BACKOFF_MS = 30_000;
+const OFFLINE_FAILURE_THRESHOLD = 3;
 
 function jittered(milliseconds: number): number {
   return Math.round(milliseconds * (0.8 + Math.random() * 0.4));
 }
 
 export function createLiveSocket(
-  _deviceToken: string,
   role: ClientRole,
-  eventId: string,
   handlers: LiveSocketHandlers,
 ): LiveConnection {
   let stopped = true;
   let connected = false;
   let timer: number | null = null;
-  let lastVersion = -1;
+  let lastSnapshotKey = '';
   let failureCount = 0;
   let inFlight = false;
 
@@ -49,6 +50,7 @@ export function createLiveSocket(
 
   const poll = async () => {
     if (stopped || inFlight || document.visibilityState !== 'visible' || !navigator.onLine) return;
+    timer = null;
     inFlight = true;
     let nextDelay = POLL_INTERVAL_MS[role];
     try {
@@ -56,6 +58,11 @@ export function createLiveSocket(
         ? liveApi.getHostCurrent()
         : liveApi.getCurrentView());
       if (!snapshot) {
+        failureCount = 0;
+        if (!connected) {
+          connected = true;
+          handlers.onConnected();
+        }
         handlers.onActivity();
         return;
       }
@@ -64,18 +71,16 @@ export function createLiveSocket(
         connected = true;
         handlers.onConnected();
       }
-      if (snapshot.event.id !== eventId) {
-        handlers.onActivityActivated(snapshot.event.id);
-        return;
-      }
-      if (snapshot.version !== lastVersion) {
-        lastVersion = snapshot.version;
+      const snapshotKey = `${snapshot.event.id}:${snapshot.version}`;
+      if (snapshotKey !== lastSnapshotKey) {
+        lastSnapshotKey = snapshotKey;
         handlers.onSnapshot(snapshot);
       }
     } catch (error) {
       if (connected) connected = false;
-      handlers.onDisconnected();
       failureCount += 1;
+      if (failureCount < OFFLINE_FAILURE_THRESHOLD) handlers.onReconnecting();
+      if (failureCount === OFFLINE_FAILURE_THRESHOLD) handlers.onDisconnected();
       if (error instanceof ApiError && (error.status === 429 || error.code === 'EVENT_CAPACITY_REACHED')) {
         nextDelay = MAX_BACKOFF_MS;
       } else if (error instanceof ApiError && error.status === 401) {
@@ -92,24 +97,39 @@ export function createLiveSocket(
     }
   };
 
-  const resume = () => {
+  const resume = (delay = 500) => {
     if (stopped || document.visibilityState !== 'visible' || !navigator.onLine || inFlight) return;
     if (timer !== null) window.clearTimeout(timer);
-    timer = window.setTimeout(poll, jittered(500));
+    timer = window.setTimeout(poll, jittered(delay));
+  };
+
+  const handleResume = () => resume();
+  const handleOffline = () => {
+    connected = false;
+    failureCount = OFFLINE_FAILURE_THRESHOLD;
+    handlers.onDisconnected();
   };
 
   return {
     connect() {
       if (!stopped) return;
       stopped = false;
-      document.addEventListener('visibilitychange', resume);
-      window.addEventListener('online', resume);
-      resume();
+      document.addEventListener('visibilitychange', handleResume);
+      window.addEventListener('online', handleResume);
+      window.addEventListener('offline', handleOffline);
+      resume(0);
+    },
+    retry() {
+      failureCount = 0;
+      connected = false;
+      handlers.onReconnecting();
+      resume(0);
     },
     disconnect() {
       stopped = true;
-      document.removeEventListener('visibilitychange', resume);
-      window.removeEventListener('online', resume);
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('online', handleResume);
+      window.removeEventListener('offline', handleOffline);
       if (timer !== null) window.clearTimeout(timer);
       timer = null;
     },

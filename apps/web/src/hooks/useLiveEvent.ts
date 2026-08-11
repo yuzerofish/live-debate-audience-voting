@@ -2,13 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getMockSnapshot } from '../data/mock';
 import {
   ApiError,
-  getDeviceToken,
   isConnectionError,
   liveApi,
   makeClientMessageId,
 } from '../lib/api';
 import { reconcileLiveSnapshot } from '../lib/liveSnapshot';
-import { createLiveSocket } from '../lib/socket';
+import { createLiveSocket, type LiveConnection } from '../lib/socket';
 import { useI18n } from '../i18n/I18nProvider';
 import type { MessageKey } from '../i18n/messages';
 import type {
@@ -86,6 +85,7 @@ export function useLiveEvent(role: ClientRole): {
   activityPending: boolean;
   hasAuthoritativeSnapshot: boolean;
   hostEmpty: boolean;
+  retryConnection: () => void;
   actions: LiveActions;
 } {
   const { stanceLabel, t } = useI18n();
@@ -109,6 +109,7 @@ export function useLiveEvent(role: ClientRole): {
   const stanceAttemptRef = useRef(0);
   const stancePendingRef = useRef(false);
   const barrageAttemptRef = useRef<{ eventId: string; content: string; id: string } | null>(null);
+  const liveConnectionRef = useRef<LiveConnection | null>(null);
 
   useEffect(() => {
     snapshotRef.current = snapshot;
@@ -222,35 +223,52 @@ export function useLiveEvent(role: ClientRole): {
       return;
     }
     let active = true;
-    void refresh();
-
-    const socket = createLiveSocket(getDeviceToken(), role, snapshot.event.id, {
+    const socket = createLiveSocket(role, {
       onSnapshot: (next) => {
         if (!active) return;
-        if (next.event.id !== snapshotRef.current.event.id) return;
-        accept(next);
+        acceptAuthoritative(next);
         setConnection('live');
       },
       onConnected: () => {
-        if (active) void refresh();
+        if (active) setConnection('live');
+      },
+      onReconnecting: () => {
+        if (active) setConnection('connecting');
       },
       onDisconnected: () => {
         if (active) setConnection('offline');
       },
       onActivity: () => {
-        if (active) void refresh();
+        if (!active) return;
+        if (role === 'host') void refresh();
+        else setConnection('connecting');
       },
       onActivityActivated: (eventId) => {
-        if (active) void refresh(eventId);
+        if (active && role === 'host') void refresh(eventId);
       },
     });
-    socket.connect();
+    liveConnectionRef.current = socket;
+
+    if (role === 'host') {
+      void refresh().finally(() => {
+        if (active) socket.connect();
+      });
+    } else {
+      socket.connect();
+    }
 
     return () => {
       active = false;
+      if (liveConnectionRef.current === socket) liveConnectionRef.current = null;
       socket.disconnect();
     };
-  }, [accept, refresh, role, snapshot.event.id]);
+  }, [acceptAuthoritative, refresh, role]);
+
+  const retryConnection = useCallback(() => {
+    setNotice(null);
+    setConnection('connecting');
+    liveConnectionRef.current?.retry();
+  }, []);
 
   useEffect(() => {
     if (!notice) return;
@@ -578,5 +596,16 @@ export function useLiveEvent(role: ClientRole): {
     [accept, acceptAuthoritative, acceptHostCollection, currentEventId, errorMessage, isCurrentOperation, mutate, refresh, role, stanceLabel, synchronizeConfiguration, t],
   );
 
-  return { snapshot, connection, notice, hostEvents, currentEventId, activityPending, hasAuthoritativeSnapshot, hostEmpty, actions };
+  return {
+    snapshot,
+    connection,
+    notice,
+    hostEvents,
+    currentEventId,
+    activityPending,
+    hasAuthoritativeSnapshot,
+    hostEmpty,
+    retryConnection,
+    actions,
+  };
 }

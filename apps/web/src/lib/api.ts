@@ -13,6 +13,7 @@ const PUBLIC_BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
 const API_ROOT = import.meta.env.VITE_API_ROOT ?? `${PUBLIC_BASE}/api`;
 const DEVICE_KEY = 'live-debate-device-token';
 const HOST_KEY = import.meta.env.VITE_HOST_KEY ?? (import.meta.env.DEV ? 'demo-host' : null);
+const REQUEST_TIMEOUT_MS = 8_000;
 
 const CLIENT_STAGES: Stage[] = ['lobby', 'opening', 'initial', 'debate', 'ending', 'result', 'closed'];
 
@@ -93,7 +94,7 @@ async function request(
   options: { host?: boolean; timeout?: number } = {},
 ): Promise<unknown> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), options.timeout ?? 1800);
+  const timer = window.setTimeout(() => controller.abort(), options.timeout ?? REQUEST_TIMEOUT_MS);
   const headers = new Headers(init.headers);
   headers.set('accept', 'application/json');
   headers.set('x-device-token', getDeviceToken());
@@ -173,9 +174,9 @@ function unwrapHostMutation(payload: unknown): HostEventMutation {
 }
 
 export const liveApi = {
-  getCurrent: () => requestSnapshot('/events/current', {}, { timeout: 1400 }),
+  getCurrent: () => requestSnapshot('/events/current'),
 
-  getCurrentView: () => requestSnapshot('/events/current/view', {}, { timeout: 1400 }),
+  getCurrentView: () => requestSnapshot('/events/current/view'),
 
   getHostEvents: async () => unwrapHostCollection(await request('/host/events', {}, { host: true })),
 
@@ -197,10 +198,10 @@ export const liveApi = {
       ),
     ),
 
-  getHostCurrent: () => requestSnapshot('/host/events/current', {}, { host: true, timeout: 1400 }),
+  getHostCurrent: () => requestSnapshot('/host/events/current', {}, { host: true }),
 
   getHostEvent: (eventId: string) =>
-    requestSnapshot(`/host/events/${encodeURIComponent(eventId)}`, {}, { host: true, timeout: 1400 }),
+    requestSnapshot(`/host/events/${encodeURIComponent(eventId)}`, {}, { host: true }),
 
   changeStance: (eventId: string, target: Side) =>
     requestSnapshot(`/events/${eventId}/stance`, {

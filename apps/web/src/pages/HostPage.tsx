@@ -942,6 +942,7 @@ export function HostPage(): JSX.Element {
     activityPending,
     hasAuthoritativeSnapshot,
     hostEmpty,
+    retryConnection,
     actions,
   } = useLiveEvent('host');
   const [dialog, setDialog] = useState<DialogIntent>(null);
@@ -1013,7 +1014,7 @@ export function HostPage(): JSX.Element {
             <span>{t('host.unavailableEyebrow')}</span>
             <h1>{t('host.unavailableTitle')}</h1>
             <p>{notice || t('host.unavailableBody')}</p>
-            <button className="primary-action" type="button" onClick={() => window.location.reload()}>{t('host.retryConnection')}</button>
+            <button className="primary-action" type="button" onClick={retryConnection}>{t('host.retryConnection')}</button>
           </section>
         </main>
       </StageChrome>
