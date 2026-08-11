@@ -217,13 +217,15 @@
 .debate-baseline-question h1 {
   position: absolute;
   top: 0;
-  left: calc(79 * var(--u));
+  left: calc(411 * var(--u));
   width: calc(559 * var(--u));
   margin: 0;
   font-size: calc(40.5 * var(--u));
   font-weight: 600;
   line-height: calc(54 * var(--u));
   letter-spacing: 0;
+  text-align: center;
+  transform: translateX(-50%);
   white-space: nowrap;
 }
 
@@ -252,7 +254,7 @@
 .debate-question-divider {
   position: absolute;
   top: calc(14 * var(--u));
-  left: calc(659 * var(--u));
+  left: calc(708 * var(--u));
   color: rgba(240, 215, 156, 0.72);
   font-size: calc(20 * var(--u));
   line-height: calc(28 * var(--u));
@@ -261,7 +263,7 @@
 .debate-question-round {
   position: absolute;
   top: calc(9 * var(--u));
-  left: calc(680 * var(--u));
+  left: calc(729 * var(--u));
   color: #c8c8cb;
   font-size: calc(22 * var(--u));
   font-weight: 500;
