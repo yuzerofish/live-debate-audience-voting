@@ -13,6 +13,7 @@ export function appHrefForBase(path: string, targetBaseUrl: string): string {
   if (path === '/') return targetBaseUrl;
 
   const view = path.replace(/^\//, '');
+  if (view === 'host') return `${targetBaseUrl}host/`;
   if (['about', 'support'].includes(view)) return `${targetBaseUrl}${view}/`;
   const params = new URLSearchParams({ view });
   return `${targetBaseUrl}?${params.toString()}`;
