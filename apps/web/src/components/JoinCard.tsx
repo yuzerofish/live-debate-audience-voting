@@ -5,9 +5,10 @@ import { appHref } from '../lib/navigation';
 
 interface JoinCardProps {
   joinCode: string;
+  variant?: 'default' | 'screen-corner';
 }
 
-export function JoinCard({ joinCode }: JoinCardProps): JSX.Element {
+export function JoinCard({ joinCode, variant = 'default' }: JoinCardProps): JSX.Element {
   const { t } = useI18n();
   const [image, setImage] = useState<string>('');
 
@@ -16,11 +17,23 @@ export function JoinCard({ joinCode }: JoinCardProps): JSX.Element {
     targetUrl.searchParams.set('join', joinCode);
     void QRCode.toDataURL(targetUrl.toString(), {
       width: 320,
-      margin: 2,
+      margin: variant === 'screen-corner' ? 4 : 2,
       errorCorrectionLevel: 'M',
       color: { dark: '#101426', light: '#FFFFFF' },
     }).then(setImage);
-  }, [joinCode]);
+  }, [joinCode, variant]);
+
+  if (variant === 'screen-corner') {
+    return (
+      <aside className="join-card join-card--screen-corner">
+        <span className="join-card__eyebrow">{t('join.scan')}</span>
+        <div className="join-card__qr">
+          {image ? <img src={image} alt={t('join.qrAlt')} /> : <span className="qr-loading">{t('join.loading')}</span>}
+        </div>
+        <b className="join-card__code">{joinCode}</b>
+      </aside>
+    );
+  }
 
   return (
     <aside className="join-card">

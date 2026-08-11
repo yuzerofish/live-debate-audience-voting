@@ -204,10 +204,9 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
     async (request) => response(await service.getSnapshot(request.params.eventId)),
   );
 
-  app.get('/api/events/current', async (request) => {
+  app.get('/api/events/current', async () => {
     const eventId = await service.currentEventId();
-    const joined = await service.join(eventId, deviceToken(request));
-    return { ...response(joined.snapshot, joined.participant), deviceToken: joined.token };
+    return response(await service.getSnapshot(eventId));
   });
 
   app.get('/api/events/current/view', async () => {
@@ -216,13 +215,11 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<{
   });
 
   app.get<{ Params: { eventId: string } }>('/api/events/:eventId', async (request) => {
-    const joined = await service.join(request.params.eventId, deviceToken(request));
-    return { ...response(joined.snapshot, joined.participant), deviceToken: joined.token };
+    return response(await service.getSnapshot(request.params.eventId));
   });
 
   app.get<{ Params: { eventId: string } }>('/api/events/:eventId/snapshot', async (request) => {
-    const joined = await service.join(request.params.eventId, deviceToken(request));
-    return { ...response(joined.snapshot, joined.participant), deviceToken: joined.token };
+    return response(await service.getSnapshot(request.params.eventId));
   });
 
   app.post<{ Params: { eventId: string } }>('/api/events/:eventId/join', async (request) => {

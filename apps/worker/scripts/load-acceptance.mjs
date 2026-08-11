@@ -166,8 +166,10 @@ if (options.mode !== 'read-only' && !isLocal && options.confirmEventId !== event
 }
 
 if (options.mode !== 'read-only') {
-  await ramped(devices, options.rampMs, (token) => measured('join', '/events/current', {
-    headers: { 'x-device-token': token },
+  await ramped(devices, options.rampMs, (token) => measured('join', `/events/${encodeURIComponent(eventId)}/join`, {
+    method: 'POST',
+    body: '{}',
+    headers: { 'content-type': 'application/json', 'x-device-token': token },
   }));
 }
 
@@ -198,9 +200,7 @@ async function pollDevice(token, index, deadline) {
   while (performance.now() < deadline) {
     const cycleStart = performance.now();
     cycle += 1;
-    const path = options.mode !== 'read-only' && cycle % 3 === 0
-      ? `/events/${encodeURIComponent(eventId)}/snapshot`
-      : '/events/current/view';
+    const path = '/events/current/view';
     await measured('poll', path, { headers: { 'x-device-token': token } });
     const remaining = options.intervalMs - (performance.now() - cycleStart);
     if (remaining > 0) await sleep(remaining);
@@ -224,15 +224,13 @@ const firstPhaseMs = options.mode === 'read-only' ? options.durationMs : Math.ce
 await runPolling(firstPhaseMs);
 
 if (options.mode !== 'read-only') {
-  const before = await measured('reconnect-baseline', `/events/${encodeURIComponent(eventId)}/snapshot`, {
-    headers: { 'x-device-token': devices[0] },
-  });
+  const before = await measured('reconnect-baseline', '/events/current/view');
   const participantTotalBeforePause = participantTotal(before.body);
   await sleep(options.reconnectPauseMs);
   const resumed = [];
   await ramped(devices, options.rampMs, async (token) => {
-    const result = await measured('reconnect', `/events/${encodeURIComponent(eventId)}/snapshot`, {
-      headers: { 'x-device-token': token },
+    const result = await measured('reconnect', `/events/${encodeURIComponent(eventId)}/join`, {
+      method: 'POST', body: '{}', headers: { 'content-type': 'application/json', 'x-device-token': token },
     });
     resumed.push({
       ...result,

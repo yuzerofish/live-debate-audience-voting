@@ -12,6 +12,9 @@
       {
         "name": "ARENA",
         "class_name": "DebateArena"
+      },
+      { "name": "EVENT_SHARD", "class_name": "EventShard" },
+      { "name": "COORDINATOR", "class_name": "ArenaCoordinator" }
       }
     ]
   },
@@ -19,7 +22,9 @@
     "DebateArena": {
       "type": "durable-object",
       "storage": "sqlite"
-    }
+    },
+    "EventShard": { "type": "durable-object", "storage": "sqlite" },
+    "ArenaCoordinator": { "type": "durable-object", "storage": "sqlite" }
   },
   "observability": {
     "enabled": false

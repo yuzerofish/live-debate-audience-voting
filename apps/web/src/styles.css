@@ -1887,6 +1887,13 @@ html:lang(en) .screen-app {
   line-height: 1.7;
 }
 
+.audience-app .host-unavailable .primary-action,
+.screen-app .host-unavailable .primary-action {
+  border-color: #1a1d28;
+  color: #fff;
+  background: #1a1d28;
+}
+
 .host-overview,
 .host-live-board,
 .control-card,

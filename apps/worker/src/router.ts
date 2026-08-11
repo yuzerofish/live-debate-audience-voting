@@ -174,9 +174,7 @@ export class RestRouter {
 
   private async handleEvents(method: string, parts: string[], request: Request): Promise<Response> {
     if (parts.length === 3 && parts[2] === 'current' && method === 'GET') {
-      const eventId = await this.service.currentEventId();
-      const joined = await this.service.join(eventId, deviceToken(request));
-      return json({ ...liveResponse(joined.snapshot, joined.participant), deviceToken: joined.token });
+      return json(liveResponse(await this.service.getSnapshot(await this.service.currentEventId())));
     }
     if (parts.length === 4 && parts[2] === 'current' && parts[3] === 'view' && method === 'GET') {
       return json(liveResponse(await this.service.getSnapshot(await this.service.currentEventId())));
@@ -185,12 +183,10 @@ export class RestRouter {
     if (!eventId || eventId === 'current') return notFound();
     const tail = parts.slice(3).join('/');
     if (!tail && method === 'GET') {
-      const joined = await this.service.join(eventId, deviceToken(request));
-      return json({ ...liveResponse(joined.snapshot, joined.participant), deviceToken: joined.token });
+      return json(liveResponse(await this.service.getSnapshot(eventId)));
     }
     if (tail === 'snapshot' && method === 'GET') {
-      const joined = await this.service.join(eventId, deviceToken(request));
-      return json({ ...liveResponse(joined.snapshot, joined.participant), deviceToken: joined.token });
+      return json(liveResponse(await this.service.getSnapshot(eventId)));
     }
     if (tail === 'join' && method === 'POST') {
       const body = await requestBody(request);

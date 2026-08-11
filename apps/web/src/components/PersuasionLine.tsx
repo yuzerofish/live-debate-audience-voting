@@ -9,6 +9,7 @@ interface PersuasionLineProps {
   hideNumbers?: boolean;
   compact?: boolean;
   className?: string;
+  variant?: 'default' | 'stage-baseline';
 }
 
 function sideMood(share: number, t: Translator): string {
@@ -24,6 +25,7 @@ export function PersuasionLine({
   hideNumbers = false,
   compact = false,
   className = '',
+  variant = 'default',
 }: PersuasionLineProps): JSX.Element {
   const { stanceLabel, t } = useI18n();
   const reduceMotion = useReducedMotion();
@@ -39,6 +41,28 @@ export function PersuasionLine({
   const rightValue = hideNumbers
     ? sideMood(1 - affirmativeShare, t)
     : `${Math.round((1 - affirmativeShare) * 100)}%`;
+
+  if (variant === 'stage-baseline') {
+    return (
+      <section
+        className={`persuasion persuasion--stage-baseline ${className}`}
+        style={{ '--persuasion-stage-split': split } as React.CSSProperties}
+        aria-label={t('persuasion.aria', { affirmative: counts.affirmative, negative: counts.negative })}
+      >
+        <div className="persuasion-stage-labels">
+          <strong>{stanceLabel('affirmative')} · {sideMood(affirmativeShare, t)}</strong>
+          <strong>{stanceLabel('negative')} · {sideMood(1 - affirmativeShare, t)}</strong>
+        </div>
+        <div className="persuasion-stage-track" aria-hidden="true">
+          <span className="persuasion-stage-fill persuasion-stage-fill--affirmative" />
+          <span className="persuasion-stage-fill persuasion-stage-fill--negative" />
+          <span className="persuasion-stage-marker">
+            <img src={microphoneBattle} alt="" />
+          </span>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section

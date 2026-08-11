@@ -225,6 +225,28 @@ describe('DebateService', () => {
     }
   });
 
+  it('过期残留令牌不占用现场容量，并允许 300 名新观众入场', async () => {
+    const repository = new InMemoryEventRepository();
+    await repository.add(createSeedEvent(clock));
+    const capacity = new DebateService(repository, {
+      clock,
+      participantLimit: 320,
+      participantActiveWindowMs: 30 * 60_000,
+    });
+    try {
+      for (let index = 0; index < 75; index += 1) await capacity.join('demo', `residual-device-${index}`);
+      clock.advance(31 * 60_000);
+      for (let index = 0; index < 300; index += 1) await capacity.join('demo', `onsite-device-${index}`);
+      expect((await capacity.listEvents()).events[0]).toMatchObject({ participantCount: 300 });
+      for (let index = 300; index < 320; index += 1) await capacity.join('demo', `onsite-device-${index}`);
+      await expect(capacity.join('demo', 'onsite-device-over-capacity')).rejects.toMatchObject({
+        code: 'EVENT_CAPACITY_REACHED', statusCode: 429,
+      });
+    } finally {
+      capacity.close();
+    }
+  });
+
   it('结束倒计期内可撤销且可继续改票，到期后以净转化锁定正式结果', async () => {
     const a = await join('device-ending-a');
     const n = await join('device-ending-n');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DebateArena } from '../src/index.js';
+import { ArenaCoordinator, DebateArena, EventShard } from '../src/index.js';
 import { DurableEventRepository } from '../src/durable-event-repository.js';
 import { createSeedEvent } from '../../server/src/services/debate-service.js';
 import type {
@@ -16,6 +16,7 @@ class MemoryStorage implements DurableObjectStorage {
   readonly values = new Map<string, unknown>();
   alarmAt: number | null = null;
   failNextPut = false;
+  putCount = 0;
 
   async get<T>(key: string): Promise<T | undefined> {
     const value = this.values.get(key);
@@ -23,6 +24,7 @@ class MemoryStorage implements DurableObjectStorage {
   }
 
   async put<T>(keyOrEntries: string | Record<string, unknown>, value?: T): Promise<void> {
+    this.putCount += 1;
     if (this.failNextPut) {
       this.failNextPut = false;
       throw new Error('simulated storage failure');
@@ -62,7 +64,30 @@ function env(): Env {
     idFromName: () => ({}) as DurableObjectId,
     get: () => ({ fetch: async () => new Response(null, { status: 501 }) }),
   };
-  return { ARENA: namespace, DEBATE_SERVICE_TOKEN: SECRET };
+  return { ARENA: namespace, EVENT_SHARD: namespace, COORDINATOR: namespace, DEBATE_SERVICE_TOKEN: SECRET };
+}
+
+function coordinatorHarness() {
+  const legacy = new Map<string, DebateArena>();
+  const shards = new Map<string, EventShard>();
+  let environment!: Env;
+  const namespace = <T>(instances: Map<string, T>, create: (storage: MemoryStorage) => T): DurableObjectNamespace => ({
+    idFromName: (name: string) => ({ name }) as DurableObjectId,
+    get: (id: DurableObjectId) => {
+      const name = (id as { name: string }).name;
+      let instance = instances.get(name);
+      if (!instance) {
+        instance = create(new MemoryStorage());
+        instances.set(name, instance);
+      }
+      return { fetch: (request: Request) => (instance as { fetch(request: Request): Promise<Response> }).fetch(request) };
+    },
+  });
+  const arenaNamespace = namespace(legacy, (storage) => new DebateArena(state(storage), environment));
+  const shardNamespace = namespace(shards, (storage) => new EventShard(state(storage), environment));
+  const emptyNamespace: DurableObjectNamespace = { idFromName: () => ({}), get: () => ({ fetch: async () => new Response(null, { status: 501 }) }) };
+  environment = { ARENA: arenaNamespace, EVENT_SHARD: shardNamespace, COORDINATOR: emptyNamespace, DEBATE_SERVICE_TOKEN: SECRET };
+  return new ArenaCoordinator(state(new MemoryStorage()), environment);
 }
 
 function hostHeaders(extra: HeadersInit = {}): Headers {
@@ -116,6 +141,13 @@ describe('DebateArena Durable Object', () => {
     expect(current.status).toBe(200);
     const eventId = (await payload(current)).snapshot.event.id as string;
 
+    const joined = await arena.fetch(new Request(`https://worker/api/events/${eventId}/join`, {
+      method: 'POST',
+      headers: jsonHeaders({ 'x-device-token': 'public-audience' }),
+      body: '{}',
+    }));
+    expect(joined.status).toBe(200);
+
     const view = await arena.fetch(new Request('https://worker/debate-arena/api/events/current/view'));
     expect(view.status).toBe(200);
 
@@ -132,6 +164,35 @@ describe('DebateArena Durable Object', () => {
       body: JSON.stringify({ content: '公开弹幕', clientMessageId: 'public-barrage-0001' }),
     }));
     expect(barrage.status).toBe(200);
+  });
+
+  it('keeps all snapshot routes strictly read-only until explicit join', async () => {
+    const storage = new MemoryStorage();
+    const arena = new DebateArena(state(storage), env());
+    await arena.fetch(new Request('https://worker/health'));
+    const writesAfterInitialization = storage.putCount;
+
+    for (let index = 0; index < 12; index += 1) {
+      for (const path of ['/api/events/current', '/api/events/current/view', '/api/events/demo', '/api/events/demo/snapshot']) {
+        const response = await arena.fetch(new Request(`https://worker${path}`, {
+          headers: { 'x-device-token': `read-only-device-${index}` },
+        }));
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toContain('application/json');
+      }
+    }
+    expect(storage.putCount).toBe(writesAfterInitialization);
+    expect((await payload(await arena.fetch(new Request('https://worker/api/host/events', { headers: hostHeaders() })))).events[0].participantCount).toBe(0);
+
+    const firstJoin = await arena.fetch(new Request('https://worker/api/events/demo/join', {
+      method: 'POST', headers: jsonHeaders({ 'x-device-token': 'explicit-join-device' }), body: '{}',
+    }));
+    const retryJoin = await arena.fetch(new Request('https://worker/api/events/demo/join', {
+      method: 'POST', headers: jsonHeaders({ 'x-device-token': 'explicit-join-device' }), body: '{}',
+    }));
+    expect(firstJoin.status).toBe(200);
+    expect((await payload(retryJoin)).participant.id).toBe((await payload(firstJoin)).participant.id);
+    expect((await payload(await arena.fetch(new Request('https://worker/api/host/events', { headers: hostHeaders() })))).events[0].participantCount).toBe(1);
   });
 
   it('requires both trusted proxy headers for host reads and representative host writes', async () => {
@@ -317,5 +378,39 @@ describe('DebateArena Durable Object', () => {
     const response = await arena.fetch(request);
     expect(response.status).toBe(413);
     expect((await payload(response)).error.code).toBe('REQUEST_TOO_LARGE');
+  });
+});
+
+describe('ArenaCoordinator activity sharding', () => {
+  it('keeps legacy data readable and isolates newly created activities by shard', async () => {
+    const coordinator = coordinatorHarness();
+    const create = async (title: string, topic: string) => {
+      const response = await coordinator.fetch(new Request('https://worker/api/host/events', {
+        method: 'POST', headers: hostHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ title, topic }),
+      }));
+      expect(response.status).toBe(201);
+      return (await payload(response)).snapshot.event.id as string;
+    };
+    const firstId = await create('分片活动一', '活动一是否独立？');
+    const secondId = await create('分片活动二', '活动二是否独立？');
+    expect(firstId).not.toBe(secondId);
+
+    const joined = await coordinator.fetch(new Request(`https://worker/api/events/${firstId}/join`, {
+      method: 'POST', headers: jsonHeaders({ 'x-device-token': 'shard-one-device' }), body: '{}',
+    }));
+    expect(joined.status).toBe(200);
+    const first = await payload(await coordinator.fetch(new Request(`https://worker/api/events/${firstId}/snapshot`)));
+    const second = await payload(await coordinator.fetch(new Request(`https://worker/api/events/${secondId}/snapshot`)));
+    expect(first.snapshot.counts.undecided).toBe(1);
+    expect(second.snapshot.counts.undecided).toBe(0);
+
+    const activated = await coordinator.fetch(new Request(`https://worker/api/host/events/${firstId}/activate`, {
+      method: 'POST', headers: hostHeaders(),
+    }));
+    expect(activated.status).toBe(200);
+    const current = await payload(await coordinator.fetch(new Request('https://worker/api/events/current/view')));
+    expect(current.snapshot.event.id).toBe(firstId);
+    const listed = await payload(await coordinator.fetch(new Request('https://worker/api/host/events', { headers: hostHeaders() })));
+    expect(listed.events.map((event: { id: string }) => event.id)).toEqual(expect.arrayContaining(['demo', firstId, secondId]));
   });
 });

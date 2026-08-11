@@ -4,20 +4,34 @@ import { Countdown } from '../components/Countdown';
 import { JoinCard } from '../components/JoinCard';
 import { PersuasionLine } from '../components/PersuasionLine';
 import { ResultPanel } from '../components/ResultPanel';
-import { Notice, StageChrome, StageKicker } from '../components/StageChrome';
+import { LogoMark, Notice, StageChrome, StageKicker } from '../components/StageChrome';
+import debateStageBackground from '../assets/debate-stage-background-v1.png';
+import { withDebateVisualBaseline } from '../data/visual-baseline';
 import { useLiveEvent } from '../hooks/useLiveEvent';
 import { useI18n } from '../i18n/I18nProvider';
+import { appHref } from '../lib/navigation';
 import type { LiveSnapshot } from '../types';
 
-function SpeakerClock({ startedAt }: { startedAt: string | null }): JSX.Element {
+function SpeakerClock({
+  startedAt,
+  fixedElapsedSeconds,
+}: {
+  startedAt: string | null;
+  fixedElapsedSeconds?: number;
+}): JSX.Element {
   const getElapsed = () =>
-    startedAt ? Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000)) : 0;
+    fixedElapsedSeconds ??
+    (startedAt ? Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000)) : 0);
   const [elapsed, setElapsed] = useState(getElapsed);
 
   useEffect(() => {
+    if (fixedElapsedSeconds !== undefined) {
+      setElapsed(fixedElapsedSeconds);
+      return undefined;
+    }
     const timer = window.setInterval(() => setElapsed(getElapsed()), 1000);
     return () => window.clearInterval(timer);
-  }, [startedAt]);
+  }, [fixedElapsedSeconds, startedAt]);
 
   const minutes = Math.floor(elapsed / 60);
   const seconds = elapsed % 60;
@@ -95,47 +109,60 @@ function InitialView({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
   );
 }
 
-function DebateView({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
+function DebateStageView({
+  snapshot,
+  visualMode,
+}: {
+  snapshot: LiveSnapshot;
+  visualMode: 'production' | 'baseline' | 'live-preview';
+}): JSX.Element {
   const { stanceLabel, t } = useI18n();
   const round = snapshot.round;
+
   return (
-    <main className="screen-main screen-main--debate">
-      <section className="debate-stage">
-        <div className="debate-title-row">
-          <Proposition snapshot={snapshot} />
-          <div className="round-index">
-            <span>{t('screen.roundLabel')}</span>
-            <strong>{String(round?.number ?? 0).padStart(2, '0')}</strong>
-          </div>
-        </div>
+    <main className="screen-main screen-main--debate screen-main--debate-baseline">
+      <div className="debate-baseline-canvas">
+        <img className="debate-baseline-background" src={debateStageBackground} alt="" />
 
-        <div className={`speaker-card speaker-card--${round?.side ?? 'affirmative'}`}>
-          <div className="speaker-side">
-            <i aria-hidden="true" />
-            <span>{t('screen.speaking', { side: stanceLabel(round?.side ?? 'affirmative') })}</span>
-          </div>
-          <strong>{round?.speaker ?? t('screen.waitingHost')}</strong>
-          {round?.status === 'speaking' && <SpeakerClock startedAt={round.startedAt} />}
-          <div className="speaker-wave" aria-hidden="true">
-            {Array.from({ length: 18 }, (_, index) => <i key={index} />)}
-          </div>
-        </div>
+        <a className="debate-baseline-brand" href={appHref('/screen')} aria-label={t('brand.name')}>
+          <LogoMark />
+          <strong>{t('brand.name')}</strong>
+        </a>
 
-        <PersuasionLine counts={snapshot.counts} hideNumbers />
-        <div className="screen-insight">
-          <span>{t('screen.roundShift')}</span>
-          <strong className={round && round.change.affirmative >= 0 ? 'text-affirmative' : 'text-negative'}>
-            {round
-              ? t(Math.abs(round.change.affirmative) === 1 ? 'screen.switched.one' : 'screen.switched.other', { count: Math.abs(round.change.affirmative) })
-              : t('screen.waitingData')}
-          </strong>
-          <small>{t('screen.trendOnly')}</small>
-        </div>
-      </section>
-      <aside className="screen-side-rail">
-        <JoinCard joinCode={snapshot.event.joinCode} />
-      </aside>
-      <BarrageLane barrages={snapshot.barrages} />
+        <BarrageLane
+          barrages={snapshot.barrages}
+          mode={visualMode === 'baseline' ? 'baseline' : 'stage-live'}
+          previewInitial={visualMode === 'live-preview'}
+        />
+
+        <header className="debate-baseline-question">
+          <i className="debate-question-rule debate-question-rule--left" aria-hidden="true" />
+          <span className="debate-question-chevron" aria-hidden="true">‹</span>
+          <h1>{snapshot.event.title}</h1>
+          <span className="debate-question-divider" aria-hidden="true">|</span>
+          <span className="debate-question-round">
+            {t('screen.roundCompact', { number: String(round?.number ?? 0).padStart(2, '0') })}
+          </span>
+          <span className="debate-question-chevron" aria-hidden="true">›</span>
+          <i className="debate-question-rule debate-question-rule--right" aria-hidden="true" />
+        </header>
+
+        <section className={`debate-baseline-speaker debate-baseline-speaker--${round?.side ?? 'affirmative'}`}>
+          <strong className="debate-baseline-speaker__name">{round?.speaker ?? t('screen.waitingHost')}</strong>
+          <div className="debate-baseline-speaker__meta">
+            <span>{t('screen.speakingNow', { side: stanceLabel(round?.side ?? 'affirmative') })}</span>
+            {visualMode === 'baseline'
+              ? <SpeakerClock startedAt={round?.startedAt ?? null} fixedElapsedSeconds={102} />
+              : <SpeakerClock startedAt={round?.startedAt ?? null} />}
+          </div>
+          <div className="debate-baseline-wave" aria-hidden="true">
+            {Array.from({ length: 84 }, (_, index) => <i key={index} />)}
+          </div>
+        </section>
+
+        <PersuasionLine counts={snapshot.counts} hideNumbers variant="stage-baseline" />
+        <JoinCard joinCode={snapshot.event.joinCode} variant="screen-corner" />
+      </div>
     </main>
   );
 }
@@ -192,25 +219,41 @@ function ClosedView({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
 
 export function ScreenPage(): JSX.Element {
   const { t } = useI18n();
-  const { snapshot, connection, notice } = useLiveEvent('screen');
-  const stage = snapshot.event.stage;
+  const { snapshot, connection, notice, hasAuthoritativeSnapshot } = useLiveEvent('screen');
+  const searchParams = new URLSearchParams(window.location.search);
+  const visual = searchParams.get('visual');
+  const visualFixture = visual === 'baseline' || visual === 'live';
+  const displayedSnapshot = visualFixture ? withDebateVisualBaseline(snapshot) : snapshot;
+  const stage = displayedSnapshot.event.stage;
+  const debateVisualMode = visual === 'baseline' ? 'baseline' : visual === 'live' ? 'live-preview' : 'production';
+  const isMockPreview = searchParams.get('mock') === '1';
+  if (!hasAuthoritativeSnapshot && !isMockPreview) {
+    return (
+      <StageChrome stage="lobby" connection={connection} venue="" role="screen" roleLabel={t('role.screen')} className="screen-app">
+        <main className="host-main"><section className="host-unavailable" role="status">
+          <h1>{t('error.liveUnavailableTitle')}</h1><p>{notice || t('error.liveUnavailableBody')}</p>
+          <button className="primary-action" type="button" onClick={() => window.location.reload()}>{t('error.retry')}</button>
+        </section></main>
+      </StageChrome>
+    );
+  }
 
   return (
     <StageChrome
       stage={stage}
       connection={connection}
-      venue={snapshot.event.venue}
+      venue={displayedSnapshot.event.venue}
       role="screen"
       roleLabel={t('role.screen')}
-      className="screen-app"
+      className={`screen-app ${stage === 'debate' ? 'screen-app--stage-redesign' : ''} ${visual === 'baseline' ? 'screen-app--visual-baseline' : ''}`}
     >
-      {stage === 'lobby' && <LobbyView snapshot={snapshot} />}
-      {stage === 'opening' && <OpeningView snapshot={snapshot} />}
-      {stage === 'initial' && <InitialView snapshot={snapshot} />}
-      {stage === 'debate' && <DebateView snapshot={snapshot} />}
-      {stage === 'ending' && <EndingView snapshot={snapshot} />}
-      {stage === 'result' && <ResultView snapshot={snapshot} />}
-      {stage === 'closed' && <ClosedView snapshot={snapshot} />}
+      {stage === 'lobby' && <LobbyView snapshot={displayedSnapshot} />}
+      {stage === 'opening' && <OpeningView snapshot={displayedSnapshot} />}
+      {stage === 'initial' && <InitialView snapshot={displayedSnapshot} />}
+      {stage === 'debate' && <DebateStageView snapshot={displayedSnapshot} visualMode={debateVisualMode} />}
+      {stage === 'ending' && <EndingView snapshot={displayedSnapshot} />}
+      {stage === 'result' && <ResultView snapshot={displayedSnapshot} />}
+      {stage === 'closed' && <ClosedView snapshot={displayedSnapshot} />}
       <Notice>{notice}</Notice>
     </StageChrome>
   );

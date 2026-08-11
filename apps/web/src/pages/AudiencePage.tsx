@@ -278,8 +278,19 @@ function AudienceClosed({ snapshot }: { snapshot: LiveSnapshot }): JSX.Element {
 
 export function AudiencePage(): JSX.Element {
   const { t } = useI18n();
-  const { snapshot, connection, notice, actions } = useLiveEvent('audience');
+  const { snapshot, connection, notice, actions, hasAuthoritativeSnapshot } = useLiveEvent('audience');
   const stage = snapshot.event.stage;
+  const isMockPreview = new URLSearchParams(window.location.search).get('mock') === '1';
+  if (!hasAuthoritativeSnapshot && !isMockPreview) {
+    return (
+      <StageChrome stage="lobby" connection={connection} venue="" role="audience" roleLabel={t('role.audience')} className="audience-app">
+        <main className="host-main"><section className="host-unavailable" role="status">
+          <h1>{t('error.liveUnavailableTitle')}</h1><p>{notice || t('error.liveUnavailableBody')}</p>
+          <button className="primary-action" type="button" onClick={() => window.location.reload()}>{t('error.retry')}</button>
+        </section></main>
+      </StageChrome>
+    );
+  }
   return (
     <StageChrome
       stage={stage}

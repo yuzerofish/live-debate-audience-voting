@@ -25,6 +25,8 @@ export interface DurableObjectState {
 
 export interface Env {
   ARENA: DurableObjectNamespace;
+  EVENT_SHARD: DurableObjectNamespace;
+  COORDINATOR: DurableObjectNamespace;
   /** Secret shared only with the public edge Worker that owns the site route. */
   DEBATE_SERVICE_TOKEN: string;
 }

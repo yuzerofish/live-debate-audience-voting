@@ -12,7 +12,7 @@ describe('Fastify and Socket.IO integration', () => {
     while (closers.length) await closers.pop()?.();
   });
 
-  it('兼容前端路由并返回按浏览器身份定制的权威快照', async () => {
+  it('只读快照不创建身份，显式加入后返回按浏览器身份定制的权威快照', async () => {
     const { app } = await buildServer();
     closers.push(() => app.close());
     const token = 'browser-token-api-0001';
@@ -24,12 +24,18 @@ describe('Fastify and Socket.IO integration', () => {
     });
     expect(current.statusCode).toBe(200);
     expect(current.json()).toMatchObject({
-      deviceToken: token,
       snapshot: {
         event: { id: 'demo', stage: 'lobby' },
-        counts: { affirmative: 0, negative: 0, undecided: 1 },
+        counts: { affirmative: 0, negative: 0, undecided: 0 },
         audience: { stance: 'undecided' },
       },
+    });
+    const joined = await app.inject({
+      method: 'POST', url: '/api/events/demo/join', headers: { 'x-device-token': token }, payload: {},
+    });
+    expect(joined.json()).toMatchObject({
+      deviceToken: token,
+      snapshot: { counts: { undecided: 1 }, audience: { stance: 'undecided' } },
     });
 
     const unauthorized = await app.inject({

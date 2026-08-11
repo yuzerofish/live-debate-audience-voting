@@ -55,6 +55,7 @@ export interface DebateServiceOptions {
   stanceIdempotencyLimit?: number;
   barrageHistoryLimit?: number;
   participantLimit?: number;
+  participantActiveWindowMs?: number;
   sensitiveWords?: string[];
   presenceGraceMs?: number;
   clock?: ServiceClock;
@@ -154,6 +155,7 @@ export class DebateService {
   private readonly stanceIdempotencyLimit: number;
   private readonly barrageHistoryLimit: number;
   private readonly participantLimit: number;
+  private readonly participantActiveWindowMs: number;
   private readonly sensitiveWords: string[];
   private readonly presenceGraceMs: number;
   private readonly clock: ServiceClock;
@@ -173,6 +175,7 @@ export class DebateService {
     this.stanceIdempotencyLimit = options.stanceIdempotencyLimit ?? 2_000;
     this.barrageHistoryLimit = options.barrageHistoryLimit ?? 1_000;
     this.participantLimit = options.participantLimit ?? 1_000;
+    this.participantActiveWindowMs = options.participantActiveWindowMs ?? 30 * 60 * 1_000;
     this.presenceGraceMs = options.presenceGraceMs ?? 0;
     if (!Number.isInteger(this.barrageLimit) || this.barrageLimit < 1) {
       throw new Error('barrageLimit must be a positive integer');
@@ -188,6 +191,9 @@ export class DebateService {
     }
     if (!Number.isInteger(this.participantLimit) || this.participantLimit < 1) {
       throw new Error('participantLimit must be a positive integer');
+    }
+    if (!Number.isFinite(this.participantActiveWindowMs) || this.participantActiveWindowMs < 60_000) {
+      throw new Error('participantActiveWindowMs must be at least one minute');
     }
     if (!Number.isFinite(this.barrageIdempotencyTtlMs) || this.barrageIdempotencyTtlMs < 1) {
       throw new Error('barrageIdempotencyTtlMs must be positive');
@@ -288,8 +294,9 @@ export class DebateService {
       let participant = event.participantsByToken.get(token);
       let created = false;
       if (!participant) {
+        this.pruneInactiveUncommittedParticipants(event);
         assertDomain(
-          event.participantsByToken.size < this.participantLimit,
+          this.activeParticipantCount(event) < this.participantLimit,
           'EVENT_CAPACITY_REACHED',
           '本场活动参与人数已达上限',
           429,
@@ -317,6 +324,7 @@ export class DebateService {
   async setPresence(eventId: string, token: string, connectionId: string, connected: boolean): Promise<void> {
     const outcome = await this.repository.withEvent(eventId, (event) => {
       const participant = this.requireParticipant(event, token);
+      participant.lastSeenAt = nowIso(this.clock);
       const hadConnection = participant.connectionIds.has(connectionId);
       if (connected) participant.connectionIds.add(connectionId);
       else participant.connectionIds.delete(connectionId);
@@ -589,14 +597,17 @@ export class DebateService {
       let participant = event.participantsByToken.get(token);
       let participantCreated = false;
       if (!participant) {
+        this.pruneInactiveUncommittedParticipants(event);
         assertDomain(
-          event.participantsByToken.size < this.participantLimit,
+          this.activeParticipantCount(event) < this.participantLimit,
           'EVENT_CAPACITY_REACHED',
           '本场活动参与人数已达上限',
           429,
         );
         participant = this.buildParticipant(event, token);
         participantCreated = true;
+      } else {
+        participant.lastSeenAt = nowIso(this.clock);
       }
       const mutation = this.appendBarrage(event, participant, input);
       if (participantCreated) this.storeParticipant(event, participant, false);
@@ -1117,5 +1128,23 @@ export class DebateService {
     if (this.presenceGraceMs === 0) return false;
     const lastSeenAt = Date.parse(participant.lastSeenAt);
     return Number.isFinite(lastSeenAt) && this.clock.now().getTime() - lastSeenAt <= this.presenceGraceMs;
+  }
+
+  private isParticipantActive(participant: ParticipantRecord): boolean {
+    if (participant.connectionIds.size > 0) return true;
+    const lastSeenAt = Date.parse(participant.lastSeenAt);
+    return Number.isFinite(lastSeenAt) && this.clock.now().getTime() - lastSeenAt <= this.participantActiveWindowMs;
+  }
+
+  private activeParticipantCount(event: EventRecord): number {
+    return [...event.participantsByToken.values()].filter((participant) => this.isParticipantActive(participant)).length;
+  }
+
+  private pruneInactiveUncommittedParticipants(event: EventRecord): void {
+    for (const [token, participant] of event.participantsByToken) {
+      if (participant.currentStance !== 'uncommitted' || this.isParticipantActive(participant)) continue;
+      event.participantsByToken.delete(token);
+      event.participantsById.delete(participant.id);
+    }
   }
 }
