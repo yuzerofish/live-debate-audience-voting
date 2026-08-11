@@ -138,13 +138,16 @@ function DebateStageView({
 
         <header className="debate-baseline-question">
           <i className="debate-question-rule debate-question-rule--left" aria-hidden="true" />
-          <span className="debate-question-chevron" aria-hidden="true">‹</span>
-          <h1>{snapshot.event.title}</h1>
-          <span className="debate-question-divider" aria-hidden="true" hidden={!round}>|</span>
-          <span className="debate-question-round" hidden={!round}>
-            {round ? t('screen.roundCompact', { number: String(round.number).padStart(2, '0') }) : ''}
+          <span className="debate-question-chevron debate-question-chevron--left" aria-hidden="true">‹</span>
+          <span className="debate-question-round-spacer" aria-hidden="true" hidden={!round} />
+          <h1 title={snapshot.event.title}>{snapshot.event.title}</h1>
+          <span className="debate-question-meta" hidden={!round}>
+            <span className="debate-question-divider" aria-hidden="true">|</span>
+            <span className="debate-question-round">
+              {round ? t('screen.roundCompact', { number: String(round.number).padStart(2, '0') }) : ''}
+            </span>
           </span>
-          <span className="debate-question-chevron" aria-hidden="true">›</span>
+          <span className="debate-question-chevron debate-question-chevron--right" aria-hidden="true">›</span>
           <i className="debate-question-rule debate-question-rule--right" aria-hidden="true" />
         </header>
 
