@@ -293,6 +293,11 @@
   --speaker-color: #f9503d;
 }
 
+.debate-baseline-speaker--waiting {
+  --speaker-color: #aeb8ca;
+  width: calc(760 * var(--u));
+}
+
 .debate-baseline-speaker__name {
   position: absolute;
   top: 0;
@@ -314,6 +319,17 @@
   background: linear-gradient(180deg, #ff9184 0%, #f9503d 42%, #cc3028 100%);
   -webkit-background-clip: text;
   background-clip: text;
+}
+
+.debate-baseline-speaker--waiting .debate-baseline-speaker__name {
+  top: calc(25 * var(--u));
+  background: none;
+  color: rgba(221, 226, 237, 0.88);
+  filter: drop-shadow(0 calc(8 * var(--u)) calc(24 * var(--u)) rgba(0, 0, 0, 0.64));
+  font-size: calc(54 * var(--u));
+  font-weight: 600;
+  line-height: calc(68 * var(--u));
+  letter-spacing: 0.01em;
 }
 
 .debate-baseline-speaker__meta {

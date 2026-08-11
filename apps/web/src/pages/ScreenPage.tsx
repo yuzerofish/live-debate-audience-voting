@@ -118,6 +118,7 @@ function DebateStageView({
 }): JSX.Element {
   const { stanceLabel, t } = useI18n();
   const round = snapshot.round;
+  const speakingRound = round?.status === 'speaking' ? round : null;
 
   return (
     <main className="screen-main screen-main--debate screen-main--debate-baseline">
@@ -139,25 +140,29 @@ function DebateStageView({
           <i className="debate-question-rule debate-question-rule--left" aria-hidden="true" />
           <span className="debate-question-chevron" aria-hidden="true">‹</span>
           <h1>{snapshot.event.title}</h1>
-          <span className="debate-question-divider" aria-hidden="true">|</span>
-          <span className="debate-question-round">
-            {t('screen.roundCompact', { number: String(round?.number ?? 0).padStart(2, '0') })}
+          <span className="debate-question-divider" aria-hidden="true" hidden={!round}>|</span>
+          <span className="debate-question-round" hidden={!round}>
+            {round ? t('screen.roundCompact', { number: String(round.number).padStart(2, '0') }) : ''}
           </span>
           <span className="debate-question-chevron" aria-hidden="true">›</span>
           <i className="debate-question-rule debate-question-rule--right" aria-hidden="true" />
         </header>
 
-        <section className={`debate-baseline-speaker debate-baseline-speaker--${round?.side ?? 'affirmative'}`}>
-          <strong className="debate-baseline-speaker__name">{round?.speaker ?? t('screen.waitingHost')}</strong>
-          <div className="debate-baseline-speaker__meta">
-            <span>{t('screen.speakingNow', { side: stanceLabel(round?.side ?? 'affirmative') })}</span>
-            {visualMode === 'baseline'
-              ? <SpeakerClock startedAt={round?.startedAt ?? null} fixedElapsedSeconds={102} />
-              : <SpeakerClock startedAt={round?.startedAt ?? null} />}
-          </div>
-          <div className="debate-baseline-wave" aria-hidden="true">
-            {Array.from({ length: 84 }, (_, index) => <i key={index} />)}
-          </div>
+        <section className={`debate-baseline-speaker debate-baseline-speaker--${speakingRound?.side ?? 'waiting'}`}>
+          <strong className="debate-baseline-speaker__name">{speakingRound?.speaker ?? t('screen.waitingHost')}</strong>
+          {speakingRound && (
+            <>
+              <div className="debate-baseline-speaker__meta">
+                <span>{t('screen.speakingNow', { side: stanceLabel(speakingRound.side) })}</span>
+                {visualMode === 'baseline'
+                  ? <SpeakerClock key={speakingRound.id} startedAt={speakingRound.startedAt} fixedElapsedSeconds={102} />
+                  : <SpeakerClock key={speakingRound.id} startedAt={speakingRound.startedAt} />}
+              </div>
+              <div className="debate-baseline-wave" aria-hidden="true">
+                {Array.from({ length: 84 }, (_, index) => <i key={index} />)}
+              </div>
+            </>
+          )}
         </section>
 
         <PersuasionLine counts={snapshot.counts} hideNumbers variant="stage-baseline" />
