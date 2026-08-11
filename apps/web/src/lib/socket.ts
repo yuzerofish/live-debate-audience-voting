@@ -16,7 +16,11 @@ export interface LiveConnection {
   disconnect(): void;
 }
 
-const POLL_INTERVAL_MS = 900;
+const POLL_INTERVAL_MS: Record<ClientRole, number> = {
+  audience: 4_000,
+  host: 900,
+  screen: 900,
+};
 
 export function createLiveSocket(
   _deviceToken: string,
@@ -28,9 +32,10 @@ export function createLiveSocket(
   let connected = false;
   let timer: number | null = null;
   let lastVersion = -1;
+  let audiencePollCount = 0;
 
   const schedule = () => {
-    if (!stopped) timer = window.setTimeout(poll, POLL_INTERVAL_MS);
+    if (!stopped) timer = window.setTimeout(poll, POLL_INTERVAL_MS[role]);
   };
 
   const poll = async () => {
@@ -40,7 +45,7 @@ export function createLiveSocket(
         ? liveApi.getHostCurrent()
         : role === 'screen'
           ? liveApi.getCurrentView()
-          : liveApi.getCurrent());
+          : (++audiencePollCount % 3 === 0 ? liveApi.getCurrent() : liveApi.getCurrentView()));
       if (!snapshot) {
         handlers.onActivity();
         return;
@@ -55,7 +60,10 @@ export function createLiveSocket(
       }
       if (snapshot.version !== lastVersion) {
         lastVersion = snapshot.version;
-        handlers.onSnapshot(snapshot);
+        const next = role === 'audience' && audiencePollCount % 3 !== 0
+          ? ({ ...snapshot, audience: undefined } as unknown as LiveSnapshot)
+          : snapshot;
+        handlers.onSnapshot(next);
       }
     } catch {
       if (connected) connected = false;

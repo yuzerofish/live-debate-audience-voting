@@ -279,7 +279,7 @@ export class DebateService {
   }
 
   async getSnapshot(eventId: string): Promise<EventSnapshot> {
-    return this.repository.withEvent(eventId, (event) => this.toSnapshot(event));
+    return this.repository.readEvent(eventId, (event) => this.toSnapshot(event));
   }
 
   async join(eventId: string, providedToken?: string): Promise<JoinResult> {
@@ -931,7 +931,7 @@ export class DebateService {
   }
 
   private async isEligible(eventId: string, participantId: string): Promise<boolean> {
-    return this.repository.withEvent(
+    return this.repository.readEvent(
       eventId,
       (event) => {
         const initial = event.initialSnapshot?.baselineByParticipantId.get(participantId);

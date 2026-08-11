@@ -169,6 +169,12 @@ export class DurableEventRepository implements EventRepository {
     });
   }
 
+  async readEvent<T>(eventId: string, operation: (event: EventRecord) => T): Promise<T> {
+    const event = this.state.events.get(eventId);
+    if (!event) throw new DomainError('EVENT_NOT_FOUND', '活动不存在', 404);
+    return operation(event);
+  }
+
   async withEvent<T>(
     eventId: string,
     operation: (event: EventRecord) => T | Promise<T>,

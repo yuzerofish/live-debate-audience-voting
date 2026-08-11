@@ -3,23 +3,26 @@ import { randomUUID } from 'node:crypto';
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8787/debate-arena/api';
 
 function usage() {
-  console.log(`50-person acceptance/load check for the Debate Arena Worker
+  console.log(`300-person acceptance/load check for the Debate Arena Worker
 
 Usage:
   node scripts/load-acceptance.mjs [options]
 
 Safe defaults:
   --base-url ${DEFAULT_BASE_URL}
-  --users 50 --duration 30s --interval 900ms --read-only
+  --users 300 --duration 60s --interval 4000ms --ramp 30s --read-only
 
 Options:
   --base-url URL             API base URL (or set BASE_URL)
   --users N                  Stable virtual devices (default: 50)
   --duration DURATION        Test duration, e.g. 30s or 5m (default: 30s)
-  --interval DURATION        Poll interval per device (default: 900ms)
+  --interval DURATION        Poll interval per device (default: 4000ms)
+  --ramp DURATION            Spread joins/reconnects over this window (default: 30s)
   --read-only                Only call /events/current/view (default)
   --join-only                Join, poll audience snapshots, and test reconnect
-  --allow-writes             Join users, submit 10 stances and 5 barrages
+  --allow-writes             Join users, submit votes and barrages
+  --votes N                  Votes in write mode (default: all users)
+  --barrages N               Barrages in write mode (default: 60)
   --reconnect-pause DURATION Pause before reconnect (default: 6s)
   --confirm-event-id ID      Required for join/write against a non-local URL
   --max-error-rate PERCENT   Failure threshold (default: 1)
@@ -55,9 +58,12 @@ function parseNumber(value, name, { min = 0, max = Number.MAX_SAFE_INTEGER } = {
 function parseArgs(argv) {
   const options = {
     baseUrl: process.env.BASE_URL ?? DEFAULT_BASE_URL,
-    users: 50,
-    durationMs: 30_000,
-    intervalMs: 900,
+    users: 300,
+    durationMs: 60_000,
+    intervalMs: 4_000,
+    rampMs: 30_000,
+    votes: null,
+    barrages: 60,
     mode: 'read-only',
     reconnectPauseMs: 6_000,
     confirmEventId: '',
@@ -76,7 +82,10 @@ function parseArgs(argv) {
     else if (arg === '--users') options.users = parseNumber(next(), arg, { min: 1, max: 500 });
     else if (arg === '--duration') options.durationMs = parseDuration(next(), arg);
     else if (arg === '--interval') options.intervalMs = parseDuration(next(), arg);
+    else if (arg === '--ramp') options.rampMs = parseDuration(next(), arg);
     else if (arg === '--allow-writes') options.mode = 'write-burst';
+    else if (arg === '--votes') options.votes = parseNumber(next(), arg, { min: 0, max: 500 });
+    else if (arg === '--barrages') options.barrages = parseNumber(next(), arg, { min: 0, max: 500 });
     else if (arg === '--join-only') options.mode = 'join-only';
     else if (arg === '--read-only') options.mode = 'read-only';
     else if (arg === '--reconnect-pause') options.reconnectPauseMs = parseDuration(next(), arg);
@@ -109,6 +118,15 @@ const devices = Array.from({ length: options.users }, (_, index) =>
   `load-v1-${String(index + 1).padStart(3, '0')}`,
 );
 const stats = { latencies: [], total: 0, failed: 0, statuses: {}, operations: {} };
+const voteCount = Math.min(options.votes ?? options.users, options.users);
+const barrageCount = Math.min(options.barrages, options.users);
+
+async function ramped(items, durationMs, operation) {
+  await Promise.all(items.map(async (item, index) => {
+    await sleep((durationMs * index) / Math.max(items.length, 1));
+    return operation(item, index);
+  }));
+}
 
 async function measured(operation, path, init = {}) {
   const started = performance.now();
@@ -148,13 +166,13 @@ if (options.mode !== 'read-only' && !isLocal && options.confirmEventId !== event
 }
 
 if (options.mode !== 'read-only') {
-  await Promise.all(devices.map((token) => measured('join', '/events/current', {
+  await ramped(devices, options.rampMs, (token) => measured('join', '/events/current', {
     headers: { 'x-device-token': token },
-  })));
+  }));
 }
 
 if (options.mode === 'write-burst') {
-  await Promise.all(devices.slice(0, Math.min(10, devices.length)).map((token, index) =>
+  await ramped(devices.slice(0, voteCount), Math.min(options.rampMs, 10_000), (token, index) =>
     measured('stance', `/events/${encodeURIComponent(eventId)}/stance`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-device-token': token },
@@ -162,25 +180,25 @@ if (options.mode === 'write-burst') {
         target: index % 2 === 0 ? 'affirmative' : 'negative',
         idempotencyKey: `load-stance-${token}-${randomUUID()}`,
       }),
-    }),
-  ));
-  await Promise.all(devices.slice(0, Math.min(5, devices.length)).map((token, index) =>
+    }));
+  await ramped(devices.slice(0, barrageCount), Math.min(options.rampMs, 10_000), (token, index) =>
     measured('barrage', `/events/${encodeURIComponent(eventId)}/barrages`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-device-token': token },
       body: JSON.stringify({
-        content: `50人验收消息 ${index + 1}`,
+        content: `300人验收消息 ${index + 1}`,
         clientMessageId: `load-barrage-${token}-${randomUUID()}`,
       }),
-    }),
-  ));
+    }));
 }
 
 async function pollDevice(token, index, deadline) {
   await sleep((options.intervalMs * index) / devices.length);
+  let cycle = 0;
   while (performance.now() < deadline) {
     const cycleStart = performance.now();
-    const path = options.mode !== 'read-only'
+    cycle += 1;
+    const path = options.mode !== 'read-only' && cycle % 3 === 0
       ? `/events/${encodeURIComponent(eventId)}/snapshot`
       : '/events/current/view';
     await measured('poll', path, { headers: { 'x-device-token': token } });
@@ -211,15 +229,17 @@ if (options.mode !== 'read-only') {
   });
   const participantTotalBeforePause = participantTotal(before.body);
   await sleep(options.reconnectPauseMs);
-  const resumed = await Promise.all(devices.map((token) =>
-    measured('reconnect', `/events/${encodeURIComponent(eventId)}/snapshot`, {
+  const resumed = [];
+  await ramped(devices, options.rampMs, async (token) => {
+    const result = await measured('reconnect', `/events/${encodeURIComponent(eventId)}/snapshot`, {
       headers: { 'x-device-token': token },
-    }).then((result) => ({
+    });
+    resumed.push({
       ...result,
       tokenMatched: result.body?.deviceToken === token,
       participantTotal: participantTotal(result.body),
-    })),
-  ));
+    });
+  });
   const successful = resumed.filter((result) => result.ok && result.tokenMatched).length;
   const observedTotals = resumed.map((result) => result.participantTotal).filter(Number.isFinite);
   const participantTotalAfterReconnect = observedTotals.length ? Math.max(...observedTotals) : null;
@@ -255,8 +275,9 @@ const report = {
   stableDeviceTokenScheme: 'load-v1-NNN',
   durationMs: options.durationMs,
   pollIntervalMs: options.intervalMs,
+  rampMs: options.rampMs,
   writes: options.mode === 'write-burst'
-    ? { joins: options.users, stances: Math.min(10, options.users), barrages: Math.min(5, options.users) }
+    ? { joins: options.users, stances: voteCount, barrages: barrageCount }
     : options.mode === 'join-only' ? { joins: options.users, stances: 0, barrages: 0 } : 'none',
   reconnect,
   requests: stats.total,

@@ -1,0 +1,27 @@
+{
+  "name": "debate-arena-api-loadtest",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-07-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "vars": {
+    "DEBATE_SERVICE_TOKEN": "loadtest-only-debate-service-token-2026"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "ARENA",
+        "class_name": "DebateArena"
+      }
+    ]
+  },
+  "exports": {
+    "DebateArena": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "observability": {
+    "enabled": false
+  }
+}

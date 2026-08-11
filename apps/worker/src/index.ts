@@ -12,9 +12,9 @@ export class DebateArena {
   constructor(private readonly state: DurableObjectState, env: Env) {
     this.repository = new DurableEventRepository(state.storage);
     this.service = new DebateService(this.repository, {
-      barrageHistoryLimit: 500,
-      participantLimit: 300,
-      presenceGraceMs: 5_000,
+      barrageHistoryLimit: 300,
+      participantLimit: 400,
+      presenceGraceMs: 15_000,
       stanceIdempotencyLimit: 2_000,
     });
     this.router = new RestRouter(this.service, state.storage, env.DEBATE_SERVICE_TOKEN || '');
